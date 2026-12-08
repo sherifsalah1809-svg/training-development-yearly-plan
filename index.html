@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Training &amp; Development Yearly Plan</title>
+<meta name="claude:search" content="A personal Training & Development yearly planner. Add, edit and track courses, certifications, conferences and reading goals across the 12 months of a year. Shows a monthly timeline board, a filterable list, and a progress dashboard with completion stats by status and category. Resembles a personal CPD tracker or learning roadmap kanban.">
+<meta name="author" content="Sherif Salah">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f6f7fb; --surface:#ffffff; --surface-2:#f0f2f8; --border:#e2e5ee;
+    --text:#1b1f2a; --text-dim:#6b7180; --accent:#4f46e5; --accent-dim:#eef0fd;
+    --ok:#15803d; --ok-bg:#dcfce7; --warn:#b45309; --warn-bg:#fef3c7; --hold:#64748b; --hold-bg:#f1f5f9;
+    --danger:#dc2626; --danger-bg:#fee2e2; --shadow:0 1px 2px rgba(20,22,40,.06),0 8px 24px -12px rgba(20,22,40,.12);
+    --radius:14px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0f1117; --surface:#171a23; --surface-2:#1e212c; --border:#2a2e3a;
+      --text:#e8e9ee; --text-dim:#9298a8; --accent:#818cf8; --accent-dim:#242846;
+      --ok:#4ade80; --ok-bg:#163421; --warn:#fbbf24; --warn-bg:#3a2d0f; --hold:#94a3b8; --hold-bg:#242933;
+      --danger:#f87171; --danger-bg:#3a1b1b; --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px -12px rgba(0,0,0,.5);
+    }
+  }
+  *{box-sizing:border-box;}
+  body{margin:0; font-family:'Inter',system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); -webkit-font-smoothing:antialiased;}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+  button{font-family:inherit; cursor:pointer;}
+  ::selection{background:var(--accent); color:#fff;}
+</style>
+</head>
+<body>
+
+<div id="app"></div>
+
+<!-- ================= HEADER ================= -->
+<template id="tpl-header"></template>
+<script>
+const HEADER_STYLE = `
+<style>
+  .topbar{position:sticky; top:0; z-index:20; background:var(--surface); border-bottom:1px solid var(--border); backdrop-filter:blur(8px);}
+  .topbar-inner{max-width:1180px; margin:0 auto; padding:18px 24px; display:flex; align-items:center; gap:16px; flex-wrap:wrap;}
+  .brand{display:flex; align-items:center; gap:10px; margin-right:auto;}
+  .brand-mark{width:34px; height:34px; border-radius:10px; background:linear-gradient(135deg,var(--accent),#7c7ff0); display:flex; align-items:center; justify-content:center; color:#fff; font-weight:800; font-size:15px; flex-shrink:0;}
+  .brand-text h1{font-size:16px; font-weight:800; margin:0; line-height:1.2;}
+  .brand-text p{font-size:12px; color:var(--text-dim); margin:0;}
+  .year-select{display:flex; align-items:center; gap:6px; background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:4px 6px;}
+  .year-select button{background:none; border:none; color:var(--text-dim); font-size:15px; width:26px; height:26px; border-radius:7px; display:flex; align-items:center; justify-content:center;}
+  .year-select button:hover{background:var(--border); color:var(--text);}
+  .year-select .yr{font-weight:700; font-size:14px; min-width:44px; text-align:center;}
+  .btn{border:none; border-radius:10px; padding:9px 16px; font-size:13px; font-weight:600; display:inline-flex; align-items:center; gap:6px; transition:transform .08s, background .15s;}
+  .btn:active{transform:scale(0.97);}
+  .btn-primary{background:var(--accent); color:#fff;}
+  .btn-primary:hover{background:#4338ca;}
+  .btn-ghost{background:var(--surface-2); color:var(--text); border:1px solid var(--border);}
+  .btn-ghost:hover{background:var(--border);}
+  .view-toggle{display:flex; background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:3px; gap:2px;}
+  .view-toggle button{background:none; border:none; padding:7px 14px; border-radius:8px; font-size:13px; font-weight:600; color:var(--text-dim);}
+  .view-toggle button.active{background:var(--surface); color:var(--accent); box-shadow:var(--shadow);}
+</style>`;
+</script>
+
+<!-- main app script builds everything -->
+<script>
+(function(){
+  const STORAGE_KEY = 'td_yearly_plan_v1';
+  const CATEGORIES = ['Certification','Course','Conference / Workshop','Webinar','Reading / Research','Mentoring','Other'];
+  const STATUSES = ['Planned','In Progress','Completed','On Hold'];
+  const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const STATUS_COLORS = {
+    'Planned': {bg:'var(--accent-dim)', fg:'var(--accent)'},
+    'In Progress': {bg:'var(--warn-bg)', fg:'var(--warn)'},
+    'Completed': {bg:'var(--ok-bg)', fg:'var(--ok)'},
+    'On Hold': {bg:'var(--hold-bg)', fg:'var(--hold)'}
+  };
+
+  // ---- Google Sheets backend ----
+  const SPREADSHEET_ID = '1U0FWfYtrBGEn1ILoizmuG79Z_ZWyY-VbVrZhzn69XaM';
+  const SHEET_NAME = 'Sheet1';
+  const SHEET_URL = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/edit`;
+
+  function rowToItem(row, rowNum){
+    row = row || [];
+    return {
+      id: row[0] || ('r'+rowNum),
+      _row: rowNum,
+      title: row[1]||'',
+      category: row[2]||'',
+      provider: row[3]||'',
+      startDate: row[4]||'',
+      endDate: row[5]||row[4]||'',
+      status: row[6]||'Planned',
+      priority: row[7]||'Medium',
+      hours: Number(row[8])||0,
+      fee: Number(row[9])||0,
+      link: row[10]||'',
+      notes: row[11]||''
+    };
+  }
+  function itemToRow(item){
+    return [item.id, item.title, item.category, item.provider||'', item.startDate||'', item.endDate||item.startDate||'', item.status, item.priority||'', item.hours||0, item.fee||0, item.link||'', item.notes||''];
+  }
+  function extractValues(payload){
+    if(!payload) return [];
+    if(Array.isArray(payload.values)) return payload.values;
+    if(payload.content && Array.isArray(payload.content.values)) return payload.content.values;
+    return [];
+  }
+
+  let state = {
+    year: new Date().getFullYear(),
+    view: 'list', // timeline | list
+    filterStatus: 'All',
+    filterCategory: 'All',
+    search: '',
+    editingId: null,
+    items: [],
+    cloud: { available: null, syncing: false, saving: false, lastSync: null, error: null } // available: null = still connecting
+  };
+
+  function uid(){ return 'i' + Math.random().toString(36).slice(2,10) + Date.now().toString(36); }
+
+  // ---- date helpers (dates are ISO "yyyy-mm-dd" strings from <input type=date>) ----
+  function dateYear(iso){ return iso ? Number(iso.slice(0,4)) : null; }
+  function dateMonth(iso){ return iso ? Number(iso.slice(5,7))-1 : null; }
+  function dateDay(iso){ return iso ? Number(iso.slice(8,10)) : null; }
+  function monthKey(y,m){ return y*12+m; }
+  function itemStartKey(i){ return monthKey(dateYear(i.startDate), dateMonth(i.startDate)); }
+  function itemEndKey(i){ const e=i.endDate||i.startDate; return monthKey(dateYear(e), dateMonth(e)); }
+  function todayISO(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+  function fmtDate(iso){ if(!iso) return ''; return `${MONTHS[dateMonth(iso)]} ${dateDay(iso)}`; }
+  function fmtRange(start,end){
+    if(!start) return '';
+    if(!end || end===start) return fmtDate(start);
+    const sy=dateYear(start), ey=dateYear(end);
+    if(sy===ey && dateMonth(start)===dateMonth(end)) return `${MONTHS[dateMonth(start)]} ${dateDay(start)}–${dateDay(end)}`;
+    if(sy===ey) return `${fmtDate(start)} – ${fmtDate(end)}`;
+    return `${fmtDate(start)} ${sy} – ${fmtDate(end)} ${ey}`;
+  }
+
+  function load(){
+    // Local cache: used for an instant first paint and as an offline fallback.
+    // Google Sheets (once connected, see initCloud) is the source of truth.
+    try{
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if(raw){
+        const parsed = JSON.parse(raw);
+        if(Array.isArray(parsed.items)) state.items = parsed.items;
+        if(parsed.year) state.year = parsed.year;
+        if(parsed.view==='list'||parsed.view==='timeline') state.view = parsed.view;
+      }
+    }catch(e){ /* ignore corrupt cache */ }
+  }
+  function saveLocalCache(){
+    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify({items: state.items, year: state.year, view: state.view})); }catch(e){}
+  }
+  // kept as the old name so existing calls elsewhere (year/view changes) still cache locally
+  function save(){ saveLocalCache(); }
+
+  // ---------------- CLOUD SYNC (Google Sheets) ----------------
+  let mcpNs = null;
+
+  async function initCloud(){
+    if(!(window.claude && typeof window.claude.use === 'function')){
+      state.cloud.available = false; render(); return;
+    }
+    try{
+      mcpNs = await window.claude.use('mcp');
+    }catch(e){ mcpNs = null; }
+    if(!mcpNs){
+      state.cloud.available = false; render(); return;
+    }
+    state.cloud.available = true;
+    await fetchFromSheet();
+  }
+
+  async function fetchFromSheet(){
+    state.cloud.syncing = true; render();
+    try{
+      const result = await mcpNs.callTool('Google Sheets', 'get_values', {
+        spreadsheetId: SPREADSHEET_ID,
+        range: `${SHEET_NAME}!A2:L`
+      });
+      const values = extractValues(result && result.payload);
+      const items = values
+        .map((row, idx) => rowToItem(row, idx + 2))
+        .filter(i => i.title); // blank rows (e.g. after a delete) are skipped
+      state.items = items;
+      state.cloud.error = null;
+      state.cloud.lastSync = new Date();
+      saveLocalCache();
+    }catch(e){
+      state.cloud.error = 'Could not reach Google Sheets — showing the last synced data.';
+    }
+    state.cloud.syncing = false;
+    render();
+  }
+
+  async function cloudAppend(item){
+    const result = await mcpNs.callTool('Google Sheets', 'append_values', {
+      spreadsheetId: SPREADSHEET_ID,
+      range: `${SHEET_NAME}!A1`,
+      values: [itemToRow(item)]
+    });
+    return result;
+  }
+  async function cloudUpdate(item){
+    await mcpNs.callTool('Google Sheets', 'update_values', {
+      spreadsheetId: SPREADSHEET_ID,
+      range: `${SHEET_NAME}!A${item._row}:L${item._row}`,
+      values: [itemToRow(item)]
+    });
+  }
+  async function cloudClearRow(rowNum){
+    await mcpNs.callTool('Google Sheets', 'batch_clear_values', {
+      spreadsheetId: SPREADSHEET_ID,
+      ranges: [`${SHEET_NAME}!A${rowNum}:L${rowNum}`]
+    });
+  }
+
+  function itemsForYear(){
+    return state.items.filter(i=>{
+      const sy = dateYear(i.startDate);
+      if(sy===null) return false;
+      const ey = dateYear(i.endDate) || sy;
+      return sy <= state.year && ey >= state.year;
+    });
+  }
+  function filteredItems(){
+    return itemsForYear().filter(i=>{
+      if(state.filterStatus !== 'All' && i.status !== state.filterStatus) return false;
+      if(state.filterCategory !== 'All' && i.category !== state.filterCategory) return false;
+      if(state.search){
+        const s = state.search.toLowerCase();
+        if(!(i.title.toLowerCase().includes(s) || (i.provider||'').toLowerCase().includes(s) || (i.notes||'').toLowerCase().includes(s))) return false;
+      }
+      return true;
+    });
+  }
+
+  function stats(){
+    const list = itemsForYear();
+    const total = list.length;
+    const completed = list.filter(i=>i.status==='Completed').length;
+    const inProgress = list.filter(i=>i.status==='In Progress').length;
+    const planned = list.filter(i=>i.status==='Planned').length;
+    const onHold = list.filter(i=>i.status==='On Hold').length;
+    const pct = total ? Math.round((completed/total)*100) : 0;
+    const totalHours = list.reduce((a,i)=>a+(Number(i.hours)||0),0);
+    const completedHours = list.filter(i=>i.status==='Completed').reduce((a,i)=>a+(Number(i.hours)||0),0);
+    const totalFees = list.reduce((a,i)=>a+(Number(i.fee)||0),0);
+    const spentFees = list.filter(i=>i.status==='Completed'||i.status==='In Progress').reduce((a,i)=>a+(Number(i.fee)||0),0);
+    return {total, completed, inProgress, planned, onHold, pct, totalHours, completedHours, totalFees, spentFees};
+  }
+
+  function fmtSAR(n){ return `${(Number(n)||0).toLocaleString('en-US',{maximumFractionDigits:0})} SAR`; }
+
+  function esc(s){ return (s||'').toString().replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+  // ---------------- RENDER ----------------
+  function render(){
+    const s = stats();
+    const app = document.getElementById('app');
+    app.innerHTML = `
+      ${HEADER_STYLE}
+      <div class="topbar">
+        <div class="topbar-inner">
+          <div class="brand">
+            <div class="brand-mark">TD</div>
+            <div class="brand-text">
+              <h1>Training &amp; Development Plan</h1>
+              <p>Personal yearly learning tracker</p>
+            </div>
+          </div>
+          <div class="year-select">
+            <button id="yr-prev" aria-label="Previous year">‹</button>
+            <div class="yr">${state.year}</div>
+            <button id="yr-next" aria-label="Next year">›</button>
+          </div>
+          <div class="view-toggle">
+            <button data-view="timeline" class="${state.view==='timeline'?'active':''}">Timeline</button>
+            <button data-view="list" class="${state.view==='list'?'active':''}">List</button>
+          </div>
+          <button class="btn btn-ghost" id="export-btn">Export CSV</button>
+          <button class="btn btn-primary" id="add-btn">+ Add Training</button>
+        </div>
+        ${renderSyncBar()}
+      </div>
+      <div class="main-wrap">${renderStats(s)}${renderFilters()}${state.view==='timeline' ? renderTimeline() : renderList()}</div>
+      ${renderFooter()}
+      ${renderModalShell()}
+    `;
+    attachEvents();
+  }
+
+  function renderSyncBar(){
+    const c = state.cloud;
+    let dot = 'var(--hold)', label = 'Connecting to Google Sheets…';
+    if(c.available === false){ dot = 'var(--danger)'; label = 'Offline — changes are saved on this device only'; }
+    else if(c.error){ dot = 'var(--warn)'; label = c.error; }
+    else if(c.syncing){ dot = 'var(--warn)'; label = 'Syncing with Google Sheets…'; }
+    else if(c.available === true){
+      const t = c.lastSync ? c.lastSync.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}) : '';
+      dot = 'var(--ok)'; label = `Synced via Google Sheets${t? ' · '+t : ''}`;
+    }
+    return `
+    <style>
+      .sync-bar{max-width:1180px; margin:0 auto; padding:0 24px 12px; display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text-dim);}
+      .sync-dot{width:7px; height:7px; border-radius:50%; flex-shrink:0;}
+      .sync-bar a{color:var(--text-dim); text-decoration:underline; margin-left:auto;}
+    </style>
+    <div class="sync-bar">
+      <span class="sync-dot" style="background:${dot}"></span>
+      <span>${esc(label)}</span>
+      <a href="${esc(SHEET_URL)}" target="_blank" rel="noopener">Open in Google Sheets ↗</a>
+    </div>`;
+  }
+
+  function renderStats(s){
+    return `
+    <style>
+      .main-wrap{max-width:1180px; margin:0 auto; padding:22px 24px 60px;}
+      .stat-grid{display:grid; grid-template-columns:repeat(6,1fr); gap:14px; margin-bottom:22px;}
+      @media (max-width:1100px){.stat-grid{grid-template-columns:repeat(3,1fr);}}
+      @media (max-width:640px){.stat-grid{grid-template-columns:repeat(2,1fr);}}
+      .stat-card{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:16px 18px; box-shadow:var(--shadow);}
+      .stat-card .num{font-size:26px; font-weight:800; line-height:1;}
+      .stat-card .lbl{font-size:12px; color:var(--text-dim); margin-top:6px; font-weight:600; text-transform:uppercase; letter-spacing:.03em;}
+      .stat-card.progress{grid-column:span 1;}
+      .bar-track{height:8px; border-radius:6px; background:var(--surface-2); margin-top:10px; overflow:hidden;}
+      .bar-fill{height:100%; background:linear-gradient(90deg,var(--accent),#7c7ff0); border-radius:6px; transition:width .3s;}
+    </style>
+    <div class="stat-grid">
+      <div class="stat-card"><div class="num">${s.total}</div><div class="lbl">Total items</div></div>
+      <div class="stat-card"><div class="num" style="color:var(--ok)">${s.completed}</div><div class="lbl">Completed</div></div>
+      <div class="stat-card"><div class="num" style="color:var(--warn)">${s.inProgress}</div><div class="lbl">In progress</div></div>
+      <div class="stat-card"><div class="num" style="color:var(--accent)">${s.planned}</div><div class="lbl">Planned</div></div>
+      <div class="stat-card progress">
+        <div class="num">${s.pct}%</div>
+        <div class="lbl">Yearly completion${s.totalHours? ` · ${s.completedHours}/${s.totalHours}h`:''}</div>
+        <div class="bar-track"><div class="bar-fill" style="width:${s.pct}%"></div></div>
+      </div>
+      <div class="stat-card"><div class="num" style="font-size:20px">${fmtSAR(s.totalFees)}</div><div class="lbl">Total fees${s.totalFees? ` · ${fmtSAR(s.spentFees)} committed`:''}</div></div>
+    </div>`;
+  }
+
+  function renderFilters(){
+    const catOpts = ['All',...CATEGORIES].map(c=>`<option value="${esc(c)}" ${state.filterCategory===c?'selected':''}>${esc(c)}</option>`).join('');
+    const statOpts = ['All',...STATUSES].map(c=>`<option value="${esc(c)}" ${state.filterStatus===c?'selected':''}>${esc(c)}</option>`).join('');
+    return `
+    <style>
+      .filters{display:flex; gap:10px; flex-wrap:wrap; margin-bottom:18px; align-items:center;}
+      .filters select, .filters input[type=text]{background:var(--surface); border:1px solid var(--border); color:var(--text); border-radius:9px; padding:8px 10px; font-size:13px; font-family:inherit;}
+      .filters input[type=text]{flex:1; min-width:160px;}
+      .empty-state{text-align:center; padding:60px 20px; color:var(--text-dim);}
+      .empty-state .big{font-size:36px; margin-bottom:10px;}
+    </style>
+    <div class="filters">
+      <select id="f-status">${statOpts}</select>
+      <select id="f-category">${catOpts}</select>
+      <input type="text" id="f-search" placeholder="Search title, provider, notes…" value="${esc(state.search)}">
+    </div>`;
+  }
+
+  function renderTimeline(){
+    const items = filteredItems();
+    let cols = '';
+    for(let m=0;m<12;m++){
+      const mk = monthKey(state.year, m);
+      const monthItems = items.filter(i=>itemStartKey(i)<=mk && itemEndKey(i)>=mk);
+      cols += `
+        <div class="month-col">
+          <div class="month-head">${MONTHS[m]}<span class="month-count">${monthItems.length}</span></div>
+          <div class="month-body">
+            ${monthItems.length ? monthItems.map(cardHtml).join('') : ''}
+          </div>
+        </div>`;
+    }
+    const isEmpty = items.length === 0;
+    return `
+    <style>
+      .timeline-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px;}
+      .month-col{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); min-height:120px; display:flex; flex-direction:column;}
+      .month-head{font-size:12px; font-weight:700; color:var(--text-dim); padding:10px 12px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; text-transform:uppercase; letter-spacing:.04em;}
+      .month-count{background:var(--surface-2); color:var(--text-dim); border-radius:20px; padding:1px 7px; font-size:11px;}
+      .month-body{padding:8px; display:flex; flex-direction:column; gap:7px; flex:1;}
+      .item-card{background:var(--surface-2); border-radius:9px; padding:9px 10px; cursor:pointer; border:1px solid transparent; transition:border-color .12s;}
+      .item-card:hover{border-color:var(--accent);}
+      .item-card .ic-title{font-size:12.5px; font-weight:700; line-height:1.3; margin-bottom:5px;}
+      .item-card .ic-meta{font-size:10.5px; color:var(--text-dim);}
+      .status-pill{display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:20px; margin-top:6px;}
+    </style>
+    <div class="timeline-grid">${cols}</div>
+    ${isEmpty ? `<div class="empty-state"><div class="big">📚</div>No training items match your filters for ${state.year}.</div>` : ''}
+    `;
+  }
+
+  function cardHtml(i){
+    const sc = STATUS_COLORS[i.status] || STATUS_COLORS['Planned'];
+    return `
+      <div class="item-card" data-id="${i.id}">
+        <div class="ic-title">${esc(i.title)}</div>
+        <div class="ic-meta">${esc(i.category)}${i.provider? ' · '+esc(i.provider):''}</div>
+        <div class="ic-meta">${esc(fmtRange(i.startDate,i.endDate))}${i.fee? ' · '+esc(fmtSAR(i.fee)):''}</div>
+        <span class="status-pill" style="background:${sc.bg}; color:${sc.fg}">${esc(i.status)}</span>
+      </div>`;
+  }
+
+  function renderList(){
+    const items = filteredItems().slice().sort((a,b)=>(a.startDate||'').localeCompare(b.startDate||'') || a.title.localeCompare(b.title));
+    const rows = items.map(i=>{
+      const sc = STATUS_COLORS[i.status] || STATUS_COLORS['Planned'];
+      return `
+      <tr data-id="${i.id}">
+        <td class="t-title">${esc(i.title)}${i.link?`<a href="${esc(i.link)}" target="_blank" rel="noopener" class="ext-link" title="Open link" onclick="event.stopPropagation()">↗</a>`:''}</td>
+        <td>${esc(i.category)}</td>
+        <td>${esc(i.provider||'—')}</td>
+        <td>${esc(fmtDate(i.startDate))||'—'}</td>
+        <td>${esc(fmtDate(i.endDate||i.startDate))||'—'}</td>
+        <td><span class="status-pill" style="background:${sc.bg}; color:${sc.fg}">${esc(i.status)}</span></td>
+        <td>${esc(i.priority||'—')}</td>
+        <td>${i.hours||0}h</td>
+        <td>${fmtSAR(i.fee)}</td>
+      </tr>`;
+    }).join('');
+    return `
+    <style>
+      .list-wrap{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; box-shadow:var(--shadow); overflow-x:auto;}
+      table{width:100%; border-collapse:collapse; font-size:13px;}
+      thead th{text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--text-dim); padding:12px 14px; border-bottom:1px solid var(--border); background:var(--surface-2); white-space:nowrap;}
+      tbody td{padding:12px 14px; border-bottom:1px solid var(--border); white-space:nowrap;}
+      tbody tr{cursor:pointer;}
+      tbody tr:hover{background:var(--surface-2);}
+      tbody tr:last-child td{border-bottom:none;}
+      .t-title{font-weight:600; white-space:normal;}
+      .ext-link{margin-left:6px; color:var(--text-dim); text-decoration:none;}
+    </style>
+    <div class="list-wrap">
+      <table>
+        <thead><tr><th>Title</th><th>Category</th><th>Provider</th><th>Start</th><th>End</th><th>Status</th><th>Priority</th><th>Hours</th><th>Fees (SAR)</th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="9" style="text-align:center; padding:40px; color:var(--text-dim);">No items match your filters for ${state.year}.</td></tr>`}</tbody>
+      </table>
+    </div>`;
+  }
+
+  function renderFooter(){
+    return `
+    <style>
+      .page-footer{max-width:1180px; margin:0 auto; padding:10px 24px 40px; color:var(--text-dim); font-size:11.5px; text-align:center;}
+    </style>
+    <div class="page-footer">Training &amp; Development Yearly Plan &middot; Author: Sherif Salah &middot; Data is saved privately in this browser</div>`;
+  }
+
+  // ---------------- MODAL ----------------
+  function renderModalShell(){
+    return `
+    <style>
+      .modal-overlay{position:fixed; inset:0; background:rgba(10,12,20,.5); display:none; align-items:flex-start; justify-content:center; padding:40px 16px; z-index:100; overflow-y:auto;}
+      .modal-overlay.open{display:flex;}
+      .modal{background:var(--surface); border-radius:16px; width:100%; max-width:540px; box-shadow:var(--shadow); border:1px solid var(--border);}
+      .modal-head{display:flex; align-items:center; justify-content:space-between; padding:18px 22px; border-bottom:1px solid var(--border);}
+      .modal-head h2{font-size:16px; margin:0;}
+      .modal-close{background:none; border:none; font-size:20px; color:var(--text-dim); line-height:1;}
+      .modal-body{padding:20px 22px; display:grid; grid-template-columns:1fr 1fr; gap:14px;}
+      .modal-body .full{grid-column:1 / -1;}
+      .field label{display:block; font-size:12px; font-weight:600; color:var(--text-dim); margin-bottom:6px;}
+      .field input, .field select, .field textarea{width:100%; background:var(--surface-2); border:1px solid var(--border); color:var(--text); border-radius:9px; padding:9px 11px; font-size:13px; font-family:inherit;}
+      .field textarea{resize:vertical; min-height:60px;}
+      .modal-foot{display:flex; justify-content:space-between; gap:10px; padding:16px 22px 20px;}
+      .modal-foot .right{display:flex; gap:10px;}
+    </style>
+    <div class="modal-overlay" id="modal-overlay">
+      <div class="modal">
+        <div class="modal-head">
+          <h2 id="modal-title">Add Training</h2>
+          <button class="modal-close" id="modal-close" aria-label="Close">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="field full">
+            <label>Title</label>
+            <input type="text" id="f-title" placeholder="e.g. PMP Recertification">
+          </div>
+          <div class="field">
+            <label>Category</label>
+            <select id="f-cat">${CATEGORIES.map(c=>`<option>${esc(c)}</option>`).join('')}</select>
+          </div>
+          <div class="field">
+            <label>Provider</label>
+            <input type="text" id="f-provider" placeholder="e.g. PMI">
+          </div>
+          <div class="field">
+            <label>Start date</label>
+            <input type="date" id="f-start">
+          </div>
+          <div class="field">
+            <label>End date</label>
+            <input type="date" id="f-end">
+          </div>
+          <div class="field">
+            <label>Status</label>
+            <select id="f-status-field">${STATUSES.map(s=>`<option>${esc(s)}</option>`).join('')}</select>
+          </div>
+          <div class="field">
+            <label>Priority</label>
+            <select id="f-priority"><option>Low</option><option selected>Medium</option><option>High</option></select>
+          </div>
+          <div class="field">
+            <label>Hours (est.)</label>
+            <input type="number" min="0" id="f-hours" placeholder="0">
+          </div>
+          <div class="field">
+            <label>Fees (SAR)</label>
+            <input type="number" min="0" step="0.01" id="f-fee" placeholder="0">
+          </div>
+          <div class="field full">
+            <label>Link (optional)</label>
+            <input type="text" id="f-link" placeholder="https://…">
+          </div>
+          <div class="field full">
+            <label>Notes</label>
+            <textarea id="f-notes" placeholder="Objectives, prerequisites, budget…"></textarea>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-ghost" id="delete-btn" style="display:none; color:var(--danger); border-color:var(--danger);">Delete</button>
+          <div class="right">
+            <button class="btn btn-ghost" id="cancel-btn">Cancel</button>
+            <button class="btn btn-primary" id="save-btn">Save</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function openModal(id){
+    state.editingId = id || null;
+    const overlay = document.getElementById('modal-overlay');
+    const item = id ? state.items.find(i=>i.id===id) : null;
+    document.getElementById('modal-title').textContent = item ? 'Edit Training' : 'Add Training';
+    document.getElementById('f-title').value = item ? item.title : '';
+    document.getElementById('f-cat').value = item ? item.category : CATEGORIES[0];
+    document.getElementById('f-provider').value = item ? (item.provider||'') : '';
+    const defaultStart = state.year === new Date().getFullYear() ? todayISO() : `${state.year}-01-15`;
+    document.getElementById('f-start').value = item ? (item.startDate||'') : defaultStart;
+    document.getElementById('f-end').value = item ? (item.endDate||item.startDate||'') : defaultStart;
+    document.getElementById('f-status-field').value = item ? item.status : 'Planned';
+    document.getElementById('f-priority').value = item ? (item.priority||'Medium') : 'Medium';
+    document.getElementById('f-hours').value = item ? (item.hours||'') : '';
+    document.getElementById('f-fee').value = item ? (item.fee||'') : '';
+    document.getElementById('f-link').value = item ? (item.link||'') : '';
+    document.getElementById('f-notes').value = item ? (item.notes||'') : '';
+    document.getElementById('delete-btn').style.display = item ? 'inline-flex' : 'none';
+    overlay.classList.add('open');
+    setTimeout(()=>document.getElementById('f-title').focus(), 50);
+  }
+  function closeModal(){
+    document.getElementById('modal-overlay').classList.remove('open');
+    state.editingId = null;
+  }
+
+  async function saveFromModal(){
+    const title = document.getElementById('f-title').value.trim();
+    if(!title){ document.getElementById('f-title').focus(); return; }
+    const startDate = document.getElementById('f-start').value;
+    if(!startDate){ document.getElementById('f-start').focus(); return; }
+    let endDate = document.getElementById('f-end').value || startDate;
+    if(endDate < startDate){ alert('End date cannot be before the start date.'); document.getElementById('f-end').focus(); return; }
+    const data = {
+      title,
+      category: document.getElementById('f-cat').value,
+      provider: document.getElementById('f-provider').value.trim(),
+      startDate,
+      endDate,
+      status: document.getElementById('f-status-field').value,
+      priority: document.getElementById('f-priority').value,
+      hours: Number(document.getElementById('f-hours').value)||0,
+      fee: Number(document.getElementById('f-fee').value)||0,
+      link: document.getElementById('f-link').value.trim(),
+      notes: document.getElementById('f-notes').value.trim()
+    };
+    const wasEditing = !!state.editingId;
+    const existing = wasEditing ? state.items.find(i=>i.id===state.editingId) : null;
+    const item = wasEditing ? {...existing, ...data} : {id: uid(), ...data};
+
+    if(state.cloud.available){
+      const saveBtn = document.getElementById('save-btn');
+      saveBtn.disabled = true; saveBtn.textContent = 'Saving…';
+      try{
+        if(wasEditing && item._row){ await cloudUpdate(item); } else { await cloudAppend(item); }
+        closeModal();
+        await fetchFromSheet(); // resync so row numbers and any other device's changes line up
+      }catch(e){
+        saveBtn.disabled = false; saveBtn.textContent = 'Save';
+        alert('Could not save to Google Sheets — check your connection and try again.');
+      }
+      return;
+    }
+
+    // offline fallback: this device only
+    if(wasEditing){
+      const idx = state.items.findIndex(i=>i.id===state.editingId);
+      if(idx>-1) state.items[idx] = item;
+    } else {
+      state.items.push(item);
+    }
+    saveLocalCache();
+    closeModal();
+    render();
+  }
+
+  async function deleteCurrent(){
+    if(!state.editingId) return;
+    if(!confirm('Delete this training item? This cannot be undone.')) return;
+    const item = state.items.find(i=>i.id===state.editingId);
+
+    if(state.cloud.available && item && item._row){
+      const deleteBtn = document.getElementById('delete-btn');
+      deleteBtn.disabled = true; deleteBtn.textContent = 'Deleting…';
+      try{
+        await cloudClearRow(item._row);
+        closeModal();
+        await fetchFromSheet();
+      }catch(e){
+        deleteBtn.disabled = false; deleteBtn.textContent = 'Delete';
+        alert('Could not delete from Google Sheets — check your connection and try again.');
+      }
+      return;
+    }
+
+    state.items = state.items.filter(i=>i.id!==state.editingId);
+    saveLocalCache();
+    closeModal();
+    render();
+  }
+
+  let downloadsCap = null;
+  if(window.claude && typeof window.claude.use === 'function'){
+    window.claude.use('downloads').then(d => { downloadsCap = d; }).catch(()=>{});
+  }
+
+  async function exportCSV(){
+    const items = itemsForYear();
+    const header = ['Title','Category','Provider','Start','End','Status','Priority','Hours','Fees (SAR)','Link','Notes'];
+    const lines = [header.join(',')];
+    items.forEach(i=>{
+      const row = [i.title,i.category,i.provider||'',i.startDate||'',i.endDate||i.startDate||'',i.status,i.priority||'',i.hours||0,i.fee||0,i.link||'',i.notes||''];
+      lines.push(row.map(v=>`"${(v+'').replace(/"/g,'""')}"`).join(','));
+    });
+    const csv = lines.join('\n');
+    const filename = `training_plan_${state.year}.csv`;
+    if(downloadsCap){
+      try{
+        await downloadsCap.save({filename, data: csv});
+        return;
+      }catch(e){ /* fall through to clipboard */ }
+    }
+    try{
+      await navigator.clipboard.writeText(csv);
+      alert('Downloads aren\'t available here, so the CSV was copied to your clipboard instead — paste it into a spreadsheet or text file.');
+    }catch(e){
+      alert('Could not download or copy the CSV in this view.');
+    }
+  }
+
+  function attachEvents(){
+    document.getElementById('yr-prev').onclick = ()=>{ state.year--; save(); render(); };
+    document.getElementById('yr-next').onclick = ()=>{ state.year++; save(); render(); };
+    document.querySelectorAll('.view-toggle button').forEach(b=>{
+      b.onclick = ()=>{ state.view = b.dataset.view; save(); render(); };
+    });
+    document.getElementById('add-btn').onclick = ()=>openModal(null);
+    document.getElementById('export-btn').onclick = exportCSV;
+    document.getElementById('f-status').onchange = (e)=>{ state.filterStatus = e.target.value; render(); };
+    document.getElementById('f-category').onchange = (e)=>{ state.filterCategory = e.target.value; render(); };
+    document.getElementById('f-search').oninput = (e)=>{ state.search = e.target.value; render(); document.getElementById('f-search').focus(); document.getElementById('f-search').value = state.search; document.getElementById('f-search').selectionStart = document.getElementById('f-search').selectionEnd = state.search.length; };
+    document.querySelectorAll('.item-card').forEach(c=>{ c.onclick = ()=>openModal(c.dataset.id); });
+    document.querySelectorAll('tbody tr[data-id]').forEach(r=>{ r.onclick = ()=>openModal(r.dataset.id); });
+    document.getElementById('modal-close').onclick = closeModal;
+    document.getElementById('cancel-btn').onclick = closeModal;
+    document.getElementById('save-btn').onclick = saveFromModal;
+    document.getElementById('delete-btn').onclick = deleteCurrent;
+    document.getElementById('modal-overlay').addEventListener('click', (e)=>{ if(e.target.id==='modal-overlay') closeModal(); });
+    document.addEventListener('keydown', escHandler);
+  }
+  function escHandler(e){
+    if(e.key==='Escape'){ closeModal(); }
+  }
+
+  load();
+  render();
+  initCloud();
+})();
+</script>
+</body>
+</html>
