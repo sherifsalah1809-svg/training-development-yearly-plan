@@ -512,12 +512,15 @@ const HEADER_STYLE = `
       .item-card:hover{border-color:var(--accent);}
       .item-card .ic-title{font-size:12.5px; font-weight:700; line-height:1.3; margin-bottom:5px;}
       .item-card .ic-meta{font-size:10.5px; color:var(--text-dim);}
+      .item-card .ic-notes{font-size:10.5px; color:var(--text-dim); font-style:italic; margin-top:4px; line-height:1.35;}
       .status-pill{display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:20px; margin-top:6px;}
     </style>
     <div class="timeline-grid">${cols}</div>
     ${isEmpty ? `<div class="empty-state"><div class="big">📚</div>No training items match your filters for ${state.year}.</div>` : ''}
     `;
   }
+
+  function truncate(s, n){ s = s||''; return s.length > n ? s.slice(0,n-1).trim()+'…' : s; }
 
   function cardHtml(i){
     const sc = STATUS_COLORS[i.status] || STATUS_COLORS['Planned'];
@@ -526,6 +529,7 @@ const HEADER_STYLE = `
         <div class="ic-title">${esc(i.title)}</div>
         <div class="ic-meta">${esc(i.category)}${i.provider? ' · '+esc(i.provider):''}</div>
         <div class="ic-meta">${esc(fmtRange(i.startDate,i.endDate))}${i.fee? ' · '+esc(fmtSAR(i.fee)):''}</div>
+        ${i.notes ? `<div class="ic-notes">${esc(truncate(i.notes, 80))}</div>` : ''}
         <span class="status-pill" style="background:${sc.bg}; color:${sc.fg}">${esc(i.status)}</span>
       </div>`;
   }
@@ -545,6 +549,7 @@ const HEADER_STYLE = `
         <td>${esc(i.priority||'—')}</td>
         <td>${i.hours||0}h</td>
         <td>${fmtSAR(i.fee)}</td>
+        <td class="t-notes">${i.notes ? esc(truncate(i.notes, 60)) : '<span class="t-notes-empty">—</span>'}</td>
       </tr>`;
     }).join('');
     return `
@@ -558,11 +563,13 @@ const HEADER_STYLE = `
       tbody tr:last-child td{border-bottom:none;}
       .t-title{font-weight:600; white-space:normal;}
       .ext-link{margin-left:6px; color:var(--text-dim); text-decoration:none;}
+      .t-notes{color:var(--text-dim); font-style:italic; white-space:normal; max-width:240px;}
+      .t-notes-empty{font-style:normal;}
     </style>
     <div class="list-wrap">
       <table>
-        <thead><tr><th>Title</th><th>Category</th><th>Provider</th><th>Start</th><th>End</th><th>Status</th><th>Priority</th><th>Hours</th><th>Fees (SAR)</th></tr></thead>
-        <tbody>${rows || `<tr><td colspan="9" style="text-align:center; padding:40px; color:var(--text-dim);">No items match your filters for ${state.year}.</td></tr>`}</tbody>
+        <thead><tr><th>Title</th><th>Category</th><th>Provider</th><th>Start</th><th>End</th><th>Status</th><th>Priority</th><th>Hours</th><th>Fees (SAR)</th><th>Notes</th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="10" style="text-align:center; padding:40px; color:var(--text-dim);">No items match your filters for ${state.year}.</td></tr>`}</tbody>
       </table>
     </div>`;
   }
