@@ -89,6 +89,11 @@ const HEADER_STYLE = `
     'Completed': {bg:'var(--ok-bg)', fg:'var(--ok)'},
     'On Hold': {bg:'var(--hold-bg)', fg:'var(--hold)'}
   };
+  const PRIORITY_COLORS = {
+    'Low': {bg:'var(--hold-bg)', fg:'var(--hold)'},
+    'Medium': {bg:'var(--warn-bg)', fg:'var(--warn)'},
+    'High': {bg:'var(--danger-bg)', fg:'var(--danger)'}
+  };
 
   // ---- Google Sheets backend ----
   const SPREADSHEET_ID = '1U0FWfYtrBGEn1ILoizmuG79Z_ZWyY-VbVrZhzn69XaM';
@@ -543,7 +548,9 @@ const HEADER_STYLE = `
       .item-card .ic-title{font-size:12.5px; font-weight:700; line-height:1.3; margin-bottom:5px;}
       .item-card .ic-meta{font-size:10.5px; color:var(--text-dim);}
       .item-card .ic-notes{font-size:10.5px; color:var(--text-dim); font-style:italic; margin-top:4px; line-height:1.35;}
-      .status-pill{display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:20px; margin-top:6px;}
+      .ic-pills{display:flex; flex-wrap:wrap; gap:5px; margin-top:6px;}
+      .status-pill{display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:20px;}
+      .priority-pill{display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:20px;}
     </style>
     <div class="timeline-grid">${cols}</div>
     ${isEmpty ? `<div class="empty-state"><div class="big">📚</div>No training items match your filters for ${state.year}.</div>` : ''}
@@ -554,13 +561,17 @@ const HEADER_STYLE = `
 
   function cardHtml(i){
     const sc = STATUS_COLORS[i.status] || STATUS_COLORS['Planned'];
+    const pc = PRIORITY_COLORS[i.priority];
     return `
       <div class="item-card" data-id="${i.id}">
         <div class="ic-title">${esc(i.title)}</div>
         <div class="ic-meta">${esc(i.category)}${i.provider? ' · '+esc(i.provider):''}</div>
         <div class="ic-meta">${esc(fmtRange(i.startDate,i.endDate))}${i.fee? ' · '+esc(fmtSAR(i.fee)):''}</div>
         ${i.notes ? `<div class="ic-notes">${esc(truncate(i.notes, 80))}</div>` : ''}
-        <span class="status-pill" style="background:${sc.bg}; color:${sc.fg}">${esc(i.status)}</span>
+        <div class="ic-pills">
+          <span class="status-pill" style="background:${sc.bg}; color:${sc.fg}">${esc(i.status)}</span>
+          ${pc ? `<span class="priority-pill" style="background:${pc.bg}; color:${pc.fg}">${esc(i.priority)}</span>` : ''}
+        </div>
       </div>`;
   }
 
@@ -568,6 +579,7 @@ const HEADER_STYLE = `
     const items = filteredItems().slice().sort((a,b)=>(a.startDate||'').localeCompare(b.startDate||'') || a.title.localeCompare(b.title));
     const rows = items.map(i=>{
       const sc = STATUS_COLORS[i.status] || STATUS_COLORS['Planned'];
+      const pc = PRIORITY_COLORS[i.priority];
       return `
       <tr data-id="${i.id}">
         <td class="t-title">${esc(i.title)}${i.link?`<a href="${esc(i.link)}" target="_blank" rel="noopener" class="ext-link" title="Open link" onclick="event.stopPropagation()">↗</a>`:''}</td>
@@ -576,7 +588,7 @@ const HEADER_STYLE = `
         <td>${esc(fmtDate(i.startDate))||'—'}</td>
         <td>${esc(fmtDate(i.endDate||i.startDate))||'—'}</td>
         <td><span class="status-pill" style="background:${sc.bg}; color:${sc.fg}">${esc(i.status)}</span></td>
-        <td>${esc(i.priority||'—')}</td>
+        <td>${pc ? `<span class="priority-pill" style="background:${pc.bg}; color:${pc.fg}">${esc(i.priority)}</span>` : '—'}</td>
         <td>${i.hours||0}h</td>
         <td>${fmtSAR(i.fee)}</td>
         <td class="t-notes">${i.notes ? esc(truncate(i.notes, 60)) : '<span class="t-notes-empty">—</span>'}</td>
@@ -595,6 +607,7 @@ const HEADER_STYLE = `
       .ext-link{margin-left:6px; color:var(--text-dim); text-decoration:none;}
       .t-notes{color:var(--text-dim); font-style:italic; white-space:normal; max-width:240px;}
       .t-notes-empty{font-style:normal;}
+      .priority-pill{display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:20px;}
     </style>
     <div class="list-wrap">
       <table>
