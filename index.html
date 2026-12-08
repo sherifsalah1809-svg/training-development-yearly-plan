@@ -6,6 +6,7 @@
 <title>Training &amp; Development Yearly Plan</title>
 <meta name="claude:search" content="A personal Training & Development yearly planner. Add, edit and track courses, certifications, conferences and reading goals across the 12 months of a year. Shows a monthly timeline board, a filterable list, and a progress dashboard with completion stats by status and category. Resembles a personal CPD tracker or learning roadmap kanban.">
 <meta name="author" content="Sherif Salah">
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -35,9 +36,9 @@ const HEADER_STYLE = `
   .topbar{position:sticky; top:0; z-index:20; background:var(--surface); border-bottom:1px solid var(--border); backdrop-filter:blur(8px);}
   .topbar-inner{max-width:1180px; margin:0 auto; padding:18px 24px; display:flex; align-items:center; gap:16px; flex-wrap:wrap;}
   .brand{display:flex; align-items:center; gap:10px; margin-right:auto;}
-  .brand-mark{width:34px; height:34px; border-radius:10px; background:linear-gradient(135deg,var(--accent),#7c7ff0); display:flex; align-items:center; justify-content:center; color:#fff; font-weight:800; font-size:15px; flex-shrink:0;}
-  .brand-text h1{font-size:16px; font-weight:800; margin:0; line-height:1.2;}
-  .brand-text p{font-size:12px; color:var(--text-dim); margin:0;}
+  .brand-mark{width:44px; height:44px; border-radius:12px; background:linear-gradient(135deg,var(--accent),#7c7ff0); display:flex; align-items:center; justify-content:center; color:#fff; font-weight:800; font-size:18px; flex-shrink:0;}
+  .brand-text h1{font-size:24px; font-weight:800; margin:0; line-height:1.2;}
+  .brand-text p{font-size:13px; color:var(--text-dim); margin:0;}
   .year-select{display:flex; align-items:center; gap:6px; background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:4px 6px;}
   .year-select button{background:none; border:none; color:var(--text-dim); font-size:15px; width:26px; height:26px; border-radius:7px; display:flex; align-items:center; justify-content:center;}
   .year-select button:hover{background:var(--border); color:var(--text);}
@@ -152,30 +153,163 @@ const HEADER_STYLE = `
   function save(){ saveLocalCache(); }
 
   // ---------------- CLOUD SYNC (Google Sheets) ----------------
+  // Two backends, same Sheet, so the app stays in sync wherever it runs:
+  //  - 'claude': inside the Claude artifact runtime, via the Google Sheets MCP connector.
+  //  - 'oauth' : anywhere else (e.g. this app deployed on GitHub Pages), via a direct
+  //              Google sign-in (Google Identity Services) and the Sheets REST API.
   let mcpNs = null;
+  let backendMode = 'none'; // 'claude' | 'oauth' | 'none'
+
+  // OAuth 2.0 Web Client ID (Google Cloud Console). Its authorized JavaScript
+  // origin must match this page's origin (e.g. https://sherifsalah1809-svg.github.io).
+  const GOOGLE_CLIENT_ID = '605839815987-7s7lp57j5kr95saqjugt2od2523b8fp1.apps.googleusercontent.com';
+  const SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+  const GOOGLE_CONNECTED_KEY = 'td_yearly_plan_google_connected';
+  const POLL_MS = 20000;
+
+  let tokenClient = null;
+  let accessToken = null;
+  let tokenExpiresAt = 0;
+  let pollTimer = null;
+
+  function loadGis(){
+    return new Promise((resolve, reject) => {
+      let tries = 0;
+      (function check(){
+        if(window.google && google.accounts && google.accounts.oauth2){ resolve(); return; }
+        if(++tries > 100){ reject(new Error('Google Identity Services failed to load')); return; }
+        setTimeout(check, 100);
+      })();
+    });
+  }
+  function ensureTokenClient(){
+    if(tokenClient) return;
+    tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID,
+      scope: SHEETS_SCOPE,
+      callback: ()=>{}
+    });
+  }
+  function requestToken(opts){
+    opts = opts || {};
+    return loadGis().then(() => new Promise((resolve, reject) => {
+      ensureTokenClient();
+      tokenClient.callback = (resp) => {
+        if(!resp || resp.error){ reject(resp || new Error('no token')); return; }
+        accessToken = resp.access_token;
+        tokenExpiresAt = Date.now() + ((parseInt(resp.expires_in, 10) || 3500) * 1000);
+        try{ localStorage.setItem(GOOGLE_CONNECTED_KEY, '1'); }catch(e){}
+        resolve(accessToken);
+      };
+      tokenClient.error_callback = (err) => reject(err);
+      tokenClient.requestAccessToken({ prompt: opts.prompt != null ? opts.prompt : 'consent' });
+    }));
+  }
+  function ensureFreshToken(){
+    if(accessToken && Date.now() < tokenExpiresAt - 60000) return Promise.resolve(accessToken);
+    return requestToken({ prompt: '' });
+  }
+  function sheetsFetch(path, options){
+    options = options || {};
+    return ensureFreshToken().then(token => {
+      const headers = { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' };
+      return fetch('https://sheets.googleapis.com/v4/spreadsheets/' + path,
+        { method: options.method || 'GET', headers, body: options.body });
+    }).then(res => {
+      if(res.status === 401){ accessToken = null; }
+      if(!res.ok) return res.text().then(txt => { throw new Error('Sheets API ' + res.status + ': ' + txt); });
+      if(res.status === 204) return {};
+      return res.json();
+    });
+  }
+
+  function startPolling(){
+    if(pollTimer) clearInterval(pollTimer);
+    pollTimer = setInterval(() => { fetchFromSheet(); }, POLL_MS);
+  }
+
+  // The "Sign in with Google" button in the sync bar (shown whenever we're offline).
+  window.connectGoogleSheets = function(){
+    state.cloud.syncing = true; state.cloud.error = null; render();
+    requestToken({ prompt: 'consent' }).then(async () => {
+      backendMode = 'oauth';
+      state.cloud.available = true;
+      await fetchFromSheet();
+      startPolling();
+    }).catch(() => {
+      state.cloud.syncing = false;
+      state.cloud.available = false;
+      render();
+    });
+  };
 
   async function initCloud(){
-    if(!(window.claude && typeof window.claude.use === 'function')){
+    // 1) Inside the Claude artifact runtime: use the Google Sheets MCP connector.
+    if(window.claude && typeof window.claude.use === 'function'){
+      try{ mcpNs = await window.claude.use('mcp'); }catch(e){ mcpNs = null; }
+      if(mcpNs){
+        backendMode = 'claude';
+        state.cloud.available = true;
+        await fetchFromSheet();
+        return;
+      }
+    }
+    // 2) Anywhere else (e.g. GitHub Pages): fall back to a direct Google sign-in,
+    //    reconnecting silently if this browser has signed in before.
+    let hadConnected = false;
+    try{ hadConnected = localStorage.getItem(GOOGLE_CONNECTED_KEY) === '1'; }catch(e){}
+    if(!hadConnected){
       state.cloud.available = false; render(); return;
     }
+    state.cloud.syncing = true; render();
     try{
-      mcpNs = await window.claude.use('mcp');
-    }catch(e){ mcpNs = null; }
-    if(!mcpNs){
-      state.cloud.available = false; render(); return;
+      await requestToken({ prompt: '' });
+      backendMode = 'oauth';
+      state.cloud.available = true;
+      await fetchFromSheet();
+      startPolling();
+    }catch(e){
+      state.cloud.syncing = false;
+      state.cloud.available = false;
+      render();
     }
-    state.cloud.available = true;
-    await fetchFromSheet();
+  }
+
+  async function backendGetValues(range){
+    if(backendMode === 'claude'){
+      const result = await mcpNs.callTool('Google Sheets', 'get_values', { spreadsheetId: SPREADSHEET_ID, range });
+      return extractValues(result && result.payload);
+    }
+    const payload = await sheetsFetch(SPREADSHEET_ID + '/values/' + encodeURIComponent(range));
+    return (payload && payload.values) || [];
+  }
+  async function backendAppend(range, values){
+    if(backendMode === 'claude'){
+      return mcpNs.callTool('Google Sheets', 'append_values', { spreadsheetId: SPREADSHEET_ID, range, values });
+    }
+    return sheetsFetch(SPREADSHEET_ID + '/values/' + encodeURIComponent(range) + ':append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS', {
+      method: 'POST', body: JSON.stringify({ range, majorDimension: 'ROWS', values })
+    });
+  }
+  async function backendUpdate(range, values){
+    if(backendMode === 'claude'){
+      return mcpNs.callTool('Google Sheets', 'update_values', { spreadsheetId: SPREADSHEET_ID, range, values });
+    }
+    return sheetsFetch(SPREADSHEET_ID + '/values/' + encodeURIComponent(range) + '?valueInputOption=USER_ENTERED', {
+      method: 'PUT', body: JSON.stringify({ range, majorDimension: 'ROWS', values })
+    });
+  }
+  async function backendClear(ranges){
+    if(backendMode === 'claude'){
+      return mcpNs.callTool('Google Sheets', 'batch_clear_values', { spreadsheetId: SPREADSHEET_ID, ranges });
+    }
+    return sheetsFetch(SPREADSHEET_ID + ':batchClear', { method: 'POST', body: JSON.stringify({ ranges }) });
   }
 
   async function fetchFromSheet(){
     state.cloud.syncing = true; render();
     try{
-      const result = await mcpNs.callTool('Google Sheets', 'get_values', {
-        spreadsheetId: SPREADSHEET_ID,
-        range: `${SHEET_NAME}!A2:L`
-      });
-      const values = extractValues(result && result.payload);
+      const values = await backendGetValues(`${SHEET_NAME}!A2:L`);
       const items = values
         .map((row, idx) => rowToItem(row, idx + 2))
         .filter(i => i.title); // blank rows (e.g. after a delete) are skipped
@@ -191,25 +325,13 @@ const HEADER_STYLE = `
   }
 
   async function cloudAppend(item){
-    const result = await mcpNs.callTool('Google Sheets', 'append_values', {
-      spreadsheetId: SPREADSHEET_ID,
-      range: `${SHEET_NAME}!A1`,
-      values: [itemToRow(item)]
-    });
-    return result;
+    return backendAppend(`${SHEET_NAME}!A1`, [itemToRow(item)]);
   }
   async function cloudUpdate(item){
-    await mcpNs.callTool('Google Sheets', 'update_values', {
-      spreadsheetId: SPREADSHEET_ID,
-      range: `${SHEET_NAME}!A${item._row}:L${item._row}`,
-      values: [itemToRow(item)]
-    });
+    await backendUpdate(`${SHEET_NAME}!A${item._row}:L${item._row}`, [itemToRow(item)]);
   }
   async function cloudClearRow(rowNum){
-    await mcpNs.callTool('Google Sheets', 'batch_clear_values', {
-      spreadsheetId: SPREADSHEET_ID,
-      ranges: [`${SHEET_NAME}!A${rowNum}:L${rowNum}`]
-    });
+    await backendClear([`${SHEET_NAME}!A${rowNum}:L${rowNum}`]);
   }
 
   function itemsForYear(){
@@ -289,8 +411,12 @@ const HEADER_STYLE = `
 
   function renderSyncBar(){
     const c = state.cloud;
-    let dot = 'var(--hold)', label = 'Connecting to Google Sheets…';
-    if(c.available === false){ dot = 'var(--danger)'; label = 'Offline — changes are saved on this device only'; }
+    let dot = 'var(--hold)', label = 'Connecting to Google Sheets…', showConnect = false;
+    if(c.available === false){
+      dot = 'var(--danger)';
+      label = 'Offline — changes are saved on this device only';
+      showConnect = backendMode !== 'claude';
+    }
     else if(c.error){ dot = 'var(--warn)'; label = c.error; }
     else if(c.syncing){ dot = 'var(--warn)'; label = 'Syncing with Google Sheets…'; }
     else if(c.available === true){
@@ -302,11 +428,15 @@ const HEADER_STYLE = `
       .sync-bar{max-width:1180px; margin:0 auto; padding:0 24px 12px; display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text-dim);}
       .sync-dot{width:7px; height:7px; border-radius:50%; flex-shrink:0;}
       .sync-bar a{color:var(--text-dim); text-decoration:underline; margin-left:auto;}
+      .sync-bar .connect-btn{margin-left:auto; background:var(--accent); color:#fff; border:none; border-radius:7px; padding:4px 10px; font-size:11.5px; font-weight:600; cursor:pointer;}
+      .sync-bar .connect-btn:hover{background:#4338ca;}
+      .sync-bar a.sheet-link{margin-left:10px;}
     </style>
     <div class="sync-bar">
       <span class="sync-dot" style="background:${dot}"></span>
       <span>${esc(label)}</span>
-      <a href="${esc(SHEET_URL)}" target="_blank" rel="noopener">Open in Google Sheets ↗</a>
+      ${showConnect ? `<button class="connect-btn" id="connect-google-btn">Sign in with Google</button>` : ''}
+      <a class="sheet-link" href="${esc(SHEET_URL)}" target="_blank" rel="noopener" style="${showConnect ? '' : 'margin-left:auto;'}">Open in Google Sheets ↗</a>
     </div>`;
   }
 
@@ -657,6 +787,8 @@ const HEADER_STYLE = `
   }
 
   function attachEvents(){
+    const connectBtn = document.getElementById('connect-google-btn');
+    if(connectBtn) connectBtn.onclick = ()=>window.connectGoogleSheets();
     document.getElementById('yr-prev').onclick = ()=>{ state.year--; save(); render(); };
     document.getElementById('yr-next').onclick = ()=>{ state.year++; save(); render(); };
     document.querySelectorAll('.view-toggle button').forEach(b=>{
