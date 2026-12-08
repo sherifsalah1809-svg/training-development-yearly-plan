@@ -127,6 +127,7 @@ const HEADER_STYLE = `
     filterCategory: 'All',
     search: '',
     editingId: null,
+    modalOpen: false,
     items: [],
     cloud: { available: null, syncing: false, saving: false, lastSync: null, error: null } // available: null = still connecting
   };
@@ -393,6 +394,13 @@ const HEADER_STYLE = `
 
   // ---------------- RENDER ----------------
   function render(){
+    // While the Add/Edit modal is open, a background refresh (initial cloud
+    // connect, or the 20s poll) must NOT rebuild the page — that would wipe
+    // out the open modal (and whatever the person has typed into it) within
+    // seconds of opening it. Just skip this redraw; the modal's own data was
+    // already snapshotted when it opened, and a fresh render happens as soon
+    // as it's closed.
+    if(state.modalOpen) return;
     const s = stats();
     const app = document.getElementById('app');
     app.innerHTML = `
@@ -699,12 +707,15 @@ const HEADER_STYLE = `
     document.getElementById('f-link').value = item ? (item.link||'') : '';
     document.getElementById('f-notes').value = item ? (item.notes||'') : '';
     document.getElementById('delete-btn').style.display = item ? 'inline-flex' : 'none';
+    state.modalOpen = true;
     overlay.classList.add('open');
     setTimeout(()=>document.getElementById('f-title').focus(), 50);
   }
   function closeModal(){
     document.getElementById('modal-overlay').classList.remove('open');
     state.editingId = null;
+    state.modalOpen = false;
+    render(); // flush any background sync that landed while the modal was open
   }
 
   async function saveFromModal(){
