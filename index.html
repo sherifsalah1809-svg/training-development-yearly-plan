@@ -115,12 +115,18 @@ const HEADER_STYLE = `
       hours: Number(row[8])||0,
       fee: Number(row[9])||0,
       link: row[10]||'',
-      notes: row[11]||''
+      notes: row[11]||'',
+      feeUSD: Number(row[12])||0
     };
   }
   function itemToRow(item){
-    return [item.id, item.title, item.category, item.provider||'', item.startDate||'', item.endDate||item.startDate||'', item.status, item.priority||'', item.hours||0, item.fee||0, item.link||'', item.notes||''];
+    return [item.id, item.title, item.category, item.provider||'', item.startDate||'', item.endDate||item.startDate||'', item.status, item.priority||'', item.hours||0, item.fee||0, item.link||'', item.notes||'', item.feeUSD||0];
   }
+  // SAR has been pegged to the US dollar at this fixed rate by SAMA (Saudi
+  // Central Bank) since 1986 -- it does not float, so no live FX lookup is
+  // needed to convert a USD fee into SAR.
+  const USD_TO_SAR_RATE = 3.75;
+  function usdToSar(usd){ return Math.round(usd * USD_TO_SAR_RATE * 100) / 100; }
   function extractValues(payload){
     if(!payload) return [];
     if(Array.isArray(payload.values)) return payload.values;
@@ -336,7 +342,7 @@ const HEADER_STYLE = `
   async function fetchFromSheet(){
     state.cloud.syncing = true; render();
     try{
-      const values = await backendGetValues(`${SHEET_NAME}!A2:L`);
+      const values = await backendGetValues(`${SHEET_NAME}!A2:M`);
       const items = values
         .map((row, idx) => rowToItem(row, idx + 2))
         .filter(i => i.title); // blank rows (e.g. after a delete) are skipped
@@ -355,10 +361,10 @@ const HEADER_STYLE = `
     return backendAppend(`${SHEET_NAME}!A1`, [itemToRow(item)]);
   }
   async function cloudUpdate(item){
-    await backendUpdate(`${SHEET_NAME}!A${item._row}:L${item._row}`, [itemToRow(item)]);
+    await backendUpdate(`${SHEET_NAME}!A${item._row}:M${item._row}`, [itemToRow(item)]);
   }
   async function cloudClearRow(rowNum){
-    await backendClear([`${SHEET_NAME}!A${rowNum}:L${rowNum}`]);
+    await backendClear([`${SHEET_NAME}!A${rowNum}:M${rowNum}`]);
   }
 
   function itemsForYear(){
@@ -683,7 +689,11 @@ const HEADER_STYLE = `
             <input type="number" min="0" id="f-hours" placeholder="0">
           </div>
           <div class="field">
-            <label>Fees (SAR)</label>
+            <label>Fee (USD)</label>
+            <input type="number" min="0" step="0.01" id="f-fee-usd" placeholder="0">
+          </div>
+          <div class="field">
+            <label>Fees (SAR) <span style="font-weight:400;">— auto from USD × 3.75</span></label>
             <input type="number" min="0" step="0.01" id="f-fee" placeholder="0">
           </div>
           <div class="field full">
@@ -720,6 +730,7 @@ const HEADER_STYLE = `
     document.getElementById('f-status-field').value = item ? item.status : 'Planned';
     document.getElementById('f-priority').value = item ? (item.priority||'Medium') : 'Medium';
     document.getElementById('f-hours').value = item ? (item.hours||'') : '';
+    document.getElementById('f-fee-usd').value = item ? (item.feeUSD||'') : '';
     document.getElementById('f-fee').value = item ? (item.fee||'') : '';
     document.getElementById('f-link').value = item ? (item.link||'') : '';
     document.getElementById('f-notes').value = item ? (item.notes||'') : '';
@@ -752,6 +763,7 @@ const HEADER_STYLE = `
       priority: document.getElementById('f-priority').value,
       hours: Number(document.getElementById('f-hours').value)||0,
       fee: Number(document.getElementById('f-fee').value)||0,
+      feeUSD: Number(document.getElementById('f-fee-usd').value)||0,
       link: document.getElementById('f-link').value.trim(),
       notes: document.getElementById('f-notes').value.trim()
     };
@@ -817,10 +829,10 @@ const HEADER_STYLE = `
 
   async function exportCSV(){
     const items = itemsForYear();
-    const header = ['Title','Category','Provider','Start','End','Status','Priority','Hours','Fees (SAR)','Link','Notes'];
+    const header = ['Title','Category','Provider','Start','End','Status','Priority','Hours','Fee (USD)','Fees (SAR)','Link','Notes'];
     const lines = [header.join(',')];
     items.forEach(i=>{
-      const row = [i.title,i.category,i.provider||'',i.startDate||'',i.endDate||i.startDate||'',i.status,i.priority||'',i.hours||0,i.fee||0,i.link||'',i.notes||''];
+      const row = [i.title,i.category,i.provider||'',i.startDate||'',i.endDate||i.startDate||'',i.status,i.priority||'',i.hours||0,i.feeUSD||0,i.fee||0,i.link||'',i.notes||''];
       lines.push(row.map(v=>`"${(v+'').replace(/"/g,'""')}"`).join(','));
     });
     const csv = lines.join('\n');
@@ -862,6 +874,12 @@ const HEADER_STYLE = `
     });
     document.getElementById('add-btn').onclick = ()=>openModal(null);
     document.getElementById('export-btn').onclick = exportCSV;
+    // Always keep Fees (SAR) in step with Fee (USD): SAR is the fixed peg
+    // (3.75) applied to whatever USD amount is typed, recalculated live.
+    document.getElementById('f-fee-usd').oninput = (e)=>{
+      const usd = parseFloat(e.target.value);
+      document.getElementById('f-fee').value = (!isNaN(usd) && usd >= 0) ? usdToSar(usd) : '';
+    };
     document.getElementById('f-status').onchange = (e)=>{ state.filterStatus = e.target.value; render(); };
     document.getElementById('f-category').onchange = (e)=>{ state.filterCategory = e.target.value; render(); };
     document.getElementById('f-search').oninput = (e)=>{ state.search = e.target.value; render(); document.getElementById('f-search').focus(); document.getElementById('f-search').value = state.search; document.getElementById('f-search').selectionStart = document.getElementById('f-search').selectionEnd = state.search.length; };
