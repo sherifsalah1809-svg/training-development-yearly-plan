@@ -120,11 +120,12 @@ const HEADER_STYLE = `
       notes: row[11]||'',
       feeUSD: Number(row[12])||0,
       feeEGP: Number(row[13])||0,
-      certLink: row[14]||''
+      certLink: row[14]||'',
+      yearTarget: row[15] === 'TRUE'
     };
   }
   function itemToRow(item){
-    return [item.id, item.title, item.category, item.provider||'', item.startDate||'', item.endDate||item.startDate||'', item.status, item.priority||'', item.hours||0, item.fee||0, item.link||'', item.notes||'', item.feeUSD||0, item.feeEGP||0, item.certLink||''];
+    return [item.id, item.title, item.category, item.provider||'', item.startDate||'', item.endDate||item.startDate||'', item.status, item.priority||'', item.hours||0, item.fee||0, item.link||'', item.notes||'', item.feeUSD||0, item.feeEGP||0, item.certLink||'', item.yearTarget ? 'TRUE' : ''];
   }
   // SAR has been pegged to the US dollar at this fixed rate by SAMA (Saudi
   // Central Bank) since 1986 -- it does not float, so no live FX lookup is
@@ -215,6 +216,10 @@ const HEADER_STYLE = `
   // files this app creates) alongside the existing Sheets scope.
   const OAUTH_SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file';
   const MAX_CERT_FILE_BYTES = 2 * 1024 * 1024;
+  // The "Add to Year Target" checkbox flags a Planned item as part of next
+  // year's completion goal; the Dashboard lists everything flagged this way.
+  // Bump this forward at the start of each year.
+  const YEAR_TARGET = 2027;
   const GOOGLE_CONNECTED_KEY = 'td_yearly_plan_google_connected';
   const POLL_MS = 20000;
 
@@ -360,7 +365,7 @@ const HEADER_STYLE = `
   async function fetchFromSheet(){
     state.cloud.syncing = true; render();
     try{
-      const values = await backendGetValues(`${SHEET_NAME}!A2:O`);
+      const values = await backendGetValues(`${SHEET_NAME}!A2:P`);
       const items = values
         .map((row, idx) => rowToItem(row, idx + 2))
         .filter(i => i.title); // blank rows (e.g. after a delete) are skipped
@@ -379,11 +384,11 @@ const HEADER_STYLE = `
     return backendAppend(`${SHEET_NAME}!A1`, [itemToRow(item)]);
   }
   async function cloudUpdate(item){
-    await backendUpdate(`${SHEET_NAME}!A${item._row}:O${item._row}`, [itemToRow(item)]);
+    await backendUpdate(`${SHEET_NAME}!A${item._row}:P${item._row}`, [itemToRow(item)]);
   }
   async function cloudClearRow(rowNum){
     if(backendMode === 'claude'){
-      await backendClear([`${SHEET_NAME}!A${rowNum}:O${rowNum}`]);
+      await backendClear([`${SHEET_NAME}!A${rowNum}:P${rowNum}`]);
       return;
     }
     // Outside the Claude artifact (e.g. on GitHub Pages) this talks to the
@@ -394,7 +399,7 @@ const HEADER_STYLE = `
     // `values.update` / `values.get` / `values.append`. So instead of
     // calling `:batchClear` to delete a row, overwrite it with blanks via
     // the same `values.update` call Save already uses successfully.
-    await backendUpdate(`${SHEET_NAME}!A${rowNum}:O${rowNum}`, [Array(15).fill('')]);
+    await backendUpdate(`${SHEET_NAME}!A${rowNum}:P${rowNum}`, [Array(16).fill('')]);
   }
 
   // Turns a rejected MCP tool call (the "mcp" capability rejects as
@@ -673,17 +678,51 @@ const HEADER_STYLE = `
   }
 
   function renderDashboard(s){
+    // Planned/In Progress items flagged "Add to Year Target" in the
+    // Add/Edit form -- a Completed item drops off this list on its own
+    // since it already has its home in Completed Certificates.
+    const yearTargetItems = state.items
+      .filter(i => i.yearTarget && i.status !== 'Completed')
+      .slice()
+      .sort((a,b) => (a.endDate||a.startDate||'').localeCompare(b.endDate||b.startDate||''));
+    const ytRows = yearTargetItems.map(i => {
+      const sc = STATUS_COLORS[i.status] || STATUS_COLORS['Planned'];
+      return `
+      <div class="yt-row" data-id="${i.id}">
+        <div>
+          <div class="yt-title">${esc(i.title)}</div>
+          <div class="yt-meta">${esc(i.category)}${i.provider ? ' · '+esc(i.provider) : ''}${(i.endDate||i.startDate) ? ' · '+esc(fmtDate(i.endDate||i.startDate)) : ''}</div>
+        </div>
+        <span class="status-pill" style="background:${sc.bg}; color:${sc.fg}">${esc(i.status)}</span>
+      </div>`;
+    }).join('');
     return `
     <style>
       .dash-head{margin-bottom:18px;}
       .dash-head h2{font-size:18px; margin:0 0 4px;}
       .dash-head p{font-size:13px; color:var(--text-dim); margin:0;}
+      .yt-section{margin-top:26px;}
+      .yt-section h3{font-size:14px; margin:0 0 10px;}
+      .yt-list{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); overflow:hidden;}
+      .yt-row{display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 16px; border-bottom:1px solid var(--border); cursor:pointer;}
+      .yt-row:last-child{border-bottom:none;}
+      .yt-row:hover{background:var(--surface-2);}
+      .yt-title{font-weight:600; font-size:13.5px;}
+      .yt-meta{font-size:12px; color:var(--text-dim); margin-top:2px;}
+      .yt-empty{padding:24px 16px; text-align:center; color:var(--text-dim); font-size:13px; cursor:default;}
+      .status-pill{display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:20px; white-space:nowrap;}
     </style>
     <div class="dash-head">
       <h2>Dashboard</h2>
       <p>An overview of your training &amp; development plan.</p>
     </div>
-    ${renderStats(s, false)}`;
+    ${renderStats(s, false)}
+    <div class="yt-section">
+      <h3>${YEAR_TARGET} Year Target (${yearTargetItems.length})</h3>
+      <div class="yt-list">
+        ${ytRows || `<div class="yt-row yt-empty">No Planned items flagged yet — check "Add to ${YEAR_TARGET} Year Target" when adding or editing a training item.</div>`}
+      </div>
+    </div>`;
   }
 
   function renderStats(s, hideCards){
@@ -963,6 +1002,8 @@ const HEADER_STYLE = `
       .cert-dropzone.drag-over{border-color:var(--accent); background:var(--surface-2);}
       .cert-dropzone.busy{opacity:.6; pointer-events:none;}
       .cert-dropzone .link-btn{background:none; border:none; padding:0; color:var(--accent); font-weight:600; font-size:inherit; font-family:inherit; cursor:pointer; text-decoration:underline;}
+      .field label.checkbox-label{display:flex; align-items:center; gap:8px; color:var(--text); margin-bottom:0; cursor:pointer; text-transform:none; font-size:13px; letter-spacing:normal;}
+      .field input[type=checkbox]{width:auto; background:none; border:none; padding:0; accent-color:var(--accent);}
     </style>
     <div class="modal-overlay" id="modal-overlay">
       <div class="modal">
@@ -1004,6 +1045,12 @@ const HEADER_STYLE = `
           <div class="field cert-hide">
             <label>Priority</label>
             <select id="f-priority"><option>Low</option><option selected>Medium</option><option>High</option></select>
+          </div>
+          <div class="field full cert-hide">
+            <label class="checkbox-label" for="f-year-target">
+              <input type="checkbox" id="f-year-target">
+              Add to ${YEAR_TARGET} Year Target
+            </label>
           </div>
           <div class="field cert-hide">
             <label>Hours (est.)</label>
@@ -1077,6 +1124,7 @@ const HEADER_STYLE = `
     );
     document.getElementById('f-status-field').value = item ? item.status : (defaultStatus || 'Planned');
     document.getElementById('f-priority').value = item ? (item.priority||'Medium') : 'Medium';
+    document.getElementById('f-year-target').checked = item ? !!item.yearTarget : false;
     document.getElementById('f-hours').value = item ? (item.hours||'') : '';
     document.getElementById('f-fee-usd').value = item ? (item.feeUSD||'') : '';
     document.getElementById('f-fee-egp').value = item ? (item.feeEGP||'') : '';
@@ -1111,6 +1159,7 @@ const HEADER_STYLE = `
       endDate,
       status: document.getElementById('f-status-field').value,
       priority: document.getElementById('f-priority').value,
+      yearTarget: document.getElementById('f-year-target').checked,
       hours: Number(document.getElementById('f-hours').value)||0,
       fee: Number(document.getElementById('f-fee').value)||0,
       feeUSD: Number(document.getElementById('f-fee-usd').value)||0,
@@ -1284,6 +1333,7 @@ const HEADER_STYLE = `
       };
     }
     document.querySelectorAll('.item-card').forEach(c=>{ c.onclick = ()=>openModal(c.dataset.id); });
+    document.querySelectorAll('.yt-row[data-id]').forEach(r=>{ r.onclick = ()=>openModal(r.dataset.id); });
     document.querySelectorAll('tbody tr[data-id]').forEach(r=>{ r.onclick = ()=>openModal(r.dataset.id); });
     // .cert-row rows are plain <tr data-id> elements, so the generic
     // 'tbody tr[data-id]' handler above already wires their click-to-open.
