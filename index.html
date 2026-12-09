@@ -380,6 +380,26 @@ const HEADER_STYLE = `
     await backendClear([`${SHEET_NAME}!A${rowNum}:O${rowNum}`]);
   }
 
+  // Turns a rejected MCP tool call (the "mcp" capability rejects as
+  // {code, message, retryable, ...} on things like a denied permission
+  // prompt, a rate limit, or Google revoking access) into a message that
+  // actually explains what happened, instead of a generic one-liner.
+  function describeCloudError(e, action){
+    const code = e && (e.code || e.name) || '';
+    const msg = e && e.message ? String(e.message) : '';
+    const preposition = action === 'delete' ? 'from' : 'to';
+    let hint;
+    if(/permission|denied|consent|auth/i.test(code+msg)){
+      hint = ' Google Sheets access may need to be re-approved — check for a permission prompt (it can appear behind this dialog), then try again.';
+    } else if(/rate|429|quota/i.test(code+msg)){
+      hint = ' Google Sheets is rate-limiting requests right now — wait a few seconds and try again.';
+    } else {
+      hint = ' Check your connection and try again.';
+    }
+    const detail = msg ? ` (${msg})` : '';
+    return `Could not ${action} ${preposition} Google Sheets${detail}.${hint}`;
+  }
+
   // Keeps the "Certificates" tab of the same spreadsheet mirroring every
   // Completed item, newest first. Called after a save, a delete, or a manual
   // refresh. Best-effort: a failure here should never block the main save/
@@ -933,7 +953,8 @@ const HEADER_STYLE = `
         syncCertificatesSheet();
       }catch(e){
         saveBtn.disabled = false; saveBtn.textContent = 'Save';
-        alert('Could not save to Google Sheets — check your connection and try again.');
+        console.error('Save to Google Sheets failed:', e);
+        alert(describeCloudError(e, 'save'));
       }
       return;
     }
@@ -965,7 +986,8 @@ const HEADER_STYLE = `
         syncCertificatesSheet();
       }catch(e){
         deleteBtn.disabled = false; deleteBtn.textContent = 'Delete';
-        alert('Could not delete from Google Sheets — check your connection and try again.');
+        console.error('Delete from Google Sheets failed:', e);
+        alert(describeCloudError(e, 'delete'));
       }
       return;
     }
