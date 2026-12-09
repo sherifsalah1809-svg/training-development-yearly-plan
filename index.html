@@ -150,6 +150,8 @@ const HEADER_STYLE = `
     modalOpen: false,
     sortKey: 'startDate',
     sortDir: 'asc',
+    certSortKey: 'endDate',
+    certSortDir: 'desc',
     items: [],
     cloud: { available: null, syncing: false, saving: false, lastSync: null, error: null } // available: null = still connecting
   };
@@ -186,11 +188,13 @@ const HEADER_STYLE = `
         if(parsed.view==='list'||parsed.view==='timeline'||parsed.view==='certificates'||parsed.view==='dashboard') state.view = parsed.view;
         if(parsed.sortKey) state.sortKey = parsed.sortKey;
         if(parsed.sortDir==='asc'||parsed.sortDir==='desc') state.sortDir = parsed.sortDir;
+        if(parsed.certSortKey) state.certSortKey = parsed.certSortKey;
+        if(parsed.certSortDir==='asc'||parsed.certSortDir==='desc') state.certSortDir = parsed.certSortDir;
       }
     }catch(e){ /* ignore corrupt cache */ }
   }
   function saveLocalCache(){
-    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify({items: state.items, year: state.year, view: state.view, sortKey: state.sortKey, sortDir: state.sortDir})); }catch(e){}
+    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify({items: state.items, year: state.year, view: state.view, sortKey: state.sortKey, sortDir: state.sortDir, certSortKey: state.certSortKey, certSortDir: state.certSortDir})); }catch(e){}
   }
   // kept as the old name so existing calls elsewhere (year/view changes) still cache locally
   function save(){ saveLocalCache(); }
@@ -585,6 +589,7 @@ const HEADER_STYLE = `
     if(key==='priority') return SORT_RANK.priority[item.priority] ?? 99;
     if(key==='hours' || key==='fee') return Number(item[key])||0;
     if(key==='title' || key==='category' || key==='provider') return (item[key]||'').toLowerCase();
+    if(key==='certLink') return item.certLink ? 1 : 0;
     return item[key]||''; // startDate, endDate: plain ISO-string compare
   }
   function compareItems(a, b, key, dir){
@@ -847,7 +852,7 @@ const HEADER_STYLE = `
     const all = state.items
       .filter(i => i.status === 'Completed')
       .slice()
-      .sort((a,b) => (b.endDate||b.startDate||'').localeCompare(a.endDate||a.startDate||''));
+      .sort((a,b)=>compareItems(a,b,state.certSortKey,state.certSortDir));
     const q = (state.certSearch||'').trim().toLowerCase();
     const items = q ? all.filter(i =>
       i.title.toLowerCase().includes(q) ||
@@ -859,16 +864,28 @@ const HEADER_STYLE = `
         <td class="t-title">${esc(i.title)}${i.link?`<a href="${esc(i.link)}" target="_blank" rel="noopener" class="ext-link" title="Open link" onclick="event.stopPropagation()">↗</a>`:''}</td>
         <td>${esc(i.category)}</td>
         <td>${esc(i.provider||'—')}</td>
-        <td>${esc(fmtDate(i.endDate||i.startDate))||'—'}</td>
+        <td>${dateYear(i.endDate||i.startDate) || '—'}</td>
         <td>${i.certLink
           ? `<a href="${esc(i.certLink)}" target="_blank" rel="noopener" class="cert-open-link" onclick="event.stopPropagation()">🎓 Open certificate</a>`
           : `<span class="cert-missing">No certificate linked</span>`}</td>
       </tr>`).join('');
+    const CERT_COLUMNS = [
+      {key:'title', label:'Title'}, {key:'category', label:'Category'}, {key:'provider', label:'Provider'},
+      {key:'endDate', label:'Completed'}, {key:'certLink', label:'Certificate'}
+    ];
+    const headCells = CERT_COLUMNS.map(c=>{
+      const active = state.certSortKey === c.key;
+      const arrow = active ? (state.certSortDir==='asc' ? ' ▲' : ' ▼') : '';
+      return `<th class="sortable${active?' active':''}" data-cert-key="${c.key}">${c.label}${arrow}</th>`;
+    }).join('');
     return `
     <style>
       .list-wrap{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; box-shadow:var(--shadow); overflow-x:auto;}
       table{width:100%; border-collapse:collapse; font-size:13px;}
       thead th{text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--text-dim); padding:12px 14px; border-bottom:1px solid var(--border); background:var(--surface-2); white-space:nowrap;}
+      thead th.sortable{cursor:pointer; user-select:none;}
+      thead th.sortable:hover{color:var(--text);}
+      thead th.active{color:var(--accent);}
       tbody td{padding:12px 14px; border-bottom:1px solid var(--border); white-space:nowrap;}
       tbody tr:hover{background:var(--surface-2);}
       tbody tr:last-child td{border-bottom:none;}
@@ -896,7 +913,7 @@ const HEADER_STYLE = `
     </div>
     <div class="list-wrap">
       <table>
-        <thead><tr><th>Title</th><th>Category</th><th>Provider</th><th>Completed</th><th>Certificate</th></tr></thead>
+        <thead><tr>${headCells}</tr></thead>
         <tbody>${rows || `<tr><td colspan="5" style="text-align:center; padding:40px; color:var(--text-dim);">${all.length===0?'No completed items yet.':'No completed items match your search.'}</td></tr>`}</tbody>
       </table>
     </div>`;
@@ -1248,9 +1265,15 @@ const HEADER_STYLE = `
     // 'tbody tr[data-id]' handler above already wires their click-to-open.
     document.querySelectorAll('th.sortable').forEach(th=>{
       th.onclick = ()=>{
-        const key = th.dataset.key;
-        if(state.sortKey === key){ state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc'; }
-        else { state.sortKey = key; state.sortDir = 'asc'; }
+        if(th.dataset.certKey){
+          const key = th.dataset.certKey;
+          if(state.certSortKey === key){ state.certSortDir = state.certSortDir === 'asc' ? 'desc' : 'asc'; }
+          else { state.certSortKey = key; state.certSortDir = key==='endDate' ? 'desc' : 'asc'; }
+        } else {
+          const key = th.dataset.key;
+          if(state.sortKey === key){ state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc'; }
+          else { state.sortKey = key; state.sortDir = 'asc'; }
+        }
         save(); render();
       };
     });
