@@ -994,6 +994,9 @@ const HEADER_STYLE = `
          is hidden, not removed, so saving still carries their (default)
          values through untouched. */
       .modal-overlay.cert-mode .cert-hide{display:none;}
+      /* Certificate field only makes sense once something is actually
+         completed — hide it on the Add/Edit Training (Planned) screen. */
+      .modal-overlay:not(.cert-mode) .cert-only{display:none;}
       /* Completed Certificates asks only for a Completed Year, not a full
          date -- the hidden date input still carries the Jan 1 of that year
          as the actual stored value, so the rest of the save/sort/CSV code
@@ -1076,7 +1079,7 @@ const HEADER_STYLE = `
             <label>Link (optional)</label>
             <input type="text" id="f-link" placeholder="https://…">
           </div>
-          <div class="field">
+          <div class="field cert-only">
             <label>Certificate (optional)</label>
             <input type="text" id="f-cert-link" placeholder="Link to certificate — Drive, PDF, etc.">
             ${state.cloud.available ? `
