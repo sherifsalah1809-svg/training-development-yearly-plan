@@ -374,7 +374,19 @@ const HEADER_STYLE = `
     await backendUpdate(`${SHEET_NAME}!A${item._row}:O${item._row}`, [itemToRow(item)]);
   }
   async function cloudClearRow(rowNum){
-    await backendClear([`${SHEET_NAME}!A${rowNum}:O${rowNum}`]);
+    if(backendMode === 'claude'){
+      await backendClear([`${SHEET_NAME}!A${rowNum}:O${rowNum}`]);
+      return;
+    }
+    // Outside the Claude artifact (e.g. on GitHub Pages) this talks to the
+    // Sheets API directly from the browser over whatever network the person
+    // is on. Some corporate network-security tools (proxies, DLP/CASB
+    // filters) block the Sheets `:batchClear` endpoint specifically --
+    // Save and Refresh go through fine because they only ever call
+    // `values.update` / `values.get` / `values.append`. So instead of
+    // calling `:batchClear` to delete a row, overwrite it with blanks via
+    // the same `values.update` call Save already uses successfully.
+    await backendUpdate(`${SHEET_NAME}!A${rowNum}:O${rowNum}`, [Array(15).fill('')]);
   }
 
   // Turns a rejected MCP tool call (the "mcp" capability rejects as
@@ -386,14 +398,21 @@ const HEADER_STYLE = `
     const msg = e && e.message ? String(e.message) : '';
     const preposition = action === 'delete' ? 'from' : 'to';
     let hint;
-    if(/permission|denied|consent|auth/i.test(code+msg)){
+    if(/<!DOCTYPE html|<html/i.test(msg)){
+      // Not a Sheets API error at all -- Google's API never answers with an
+      // HTML page. A request that left the browser and came back as a full
+      // webpage was swapped out somewhere in transit, which on a managed
+      // network/device usually means a corporate proxy, firewall, or
+      // security (DLP/CASB) tool blocked it before it reached Google.
+      hint = ' This isn’t a response from Google — something on this network or device (a corporate proxy, firewall, or security filter) appears to be blocking the request. Try a different network, or check with IT if this keeps happening.';
+    } else if(/permission|denied|consent|auth/i.test(code+msg)){
       hint = ' Google Sheets access may need to be re-approved — check for a permission prompt (it can appear behind this dialog), then try again.';
     } else if(/rate|429|quota/i.test(code+msg)){
       hint = ' Google Sheets is rate-limiting requests right now — wait a few seconds and try again.';
     } else {
       hint = ' Check your connection and try again.';
     }
-    const detail = msg ? ` (${msg})` : '';
+    const detail = msg ? ` (${msg.length > 300 ? msg.slice(0,300)+'…' : msg})` : '';
     return `Could not ${action} ${preposition} Google Sheets${detail}.${hint}`;
   }
 
