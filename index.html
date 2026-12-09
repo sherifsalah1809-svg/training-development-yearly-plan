@@ -129,59 +129,6 @@ const HEADER_STYLE = `
   const USD_TO_SAR_RATE = 3.75;
   function usdToSar(usd){ return Math.round(usd * USD_TO_SAR_RATE * 100) / 100; }
 
-  // ---- EGP -> SAR rate (floats, unlike the USD peg, so this one needs a
-  // real exchange rate instead of a constant) ----
-  const EGP_RATE_KEY = 'td_yearly_plan_egp_sar_rate_v1';
-  const EGP_RATE_FALLBACK = 0.0747; // seed value; overwritten as soon as a live or saved rate is available
-  const EGP_RATE_MAX_AGE_MS = 24*60*60*1000; // re-fetch at most once a day
-  let egpRate = EGP_RATE_FALLBACK;
-  let egpRateUpdatedAt = null;
-
-  function loadEgpRateCache(){
-    try{
-      const raw = localStorage.getItem(EGP_RATE_KEY);
-      if(!raw) return;
-      const parsed = JSON.parse(raw);
-      if(typeof parsed.rate === 'number' && parsed.rate > 0){
-        egpRate = parsed.rate;
-        egpRateUpdatedAt = parsed.ts ? new Date(parsed.ts) : null;
-      }
-    }catch(e){ /* ignore corrupt cache */ }
-  }
-  function saveEgpRateCache(rate, ts){
-    egpRate = rate;
-    egpRateUpdatedAt = ts ? new Date(ts) : new Date();
-    try{ localStorage.setItem(EGP_RATE_KEY, JSON.stringify({rate, ts: egpRateUpdatedAt.getTime()})); }catch(e){}
-  }
-  function egpToSar(egp){ return Math.round(egp * egpRate * 100) / 100; }
-  function updateEgpRateAgeNote(){
-    const el = document.getElementById('egp-rate-age');
-    if(!el) return;
-    if(!egpRateUpdatedAt){ el.textContent = ' (enter today\'s rate)'; return; }
-    const mins = Math.round((Date.now() - egpRateUpdatedAt.getTime())/60000);
-    let age;
-    if(mins < 60) age = `${mins||1}m ago`;
-    else if(mins < 1440) age = `${Math.round(mins/60)}h ago`;
-    else age = `${Math.round(mins/1440)}d ago`;
-    el.textContent = ` (updated ${age})`;
-  }
-  function fetchLiveEgpRate(){
-    // The Claude artifact viewer's content security policy blocks fetch() to
-    // any outside host, so a live lookup can only succeed when this page is
-    // running standalone (e.g. the GitHub Pages deployment). Inside the
-    // artifact we just keep whatever rate is cached, or the person's own
-    // manual entry in the form.
-    if(window.claude && typeof window.claude.use === 'function') return;
-    const isFresh = egpRateUpdatedAt && (Date.now() - egpRateUpdatedAt.getTime() < EGP_RATE_MAX_AGE_MS);
-    if(isFresh) return;
-    fetch('https://open.er-api.com/v6/latest/EGP').then(r => r.json()).then(data => {
-      const rate = data && data.rates && data.rates.SAR;
-      if(typeof rate === 'number' && rate > 0){
-        saveEgpRateCache(rate);
-        if(!state.modalOpen) render();
-      }
-    }).catch(()=>{ /* offline, or blocked -- silently keep the existing rate */ });
-  }
   function extractValues(payload){
     if(!payload) return [];
     if(Array.isArray(payload.values)) return payload.values;
@@ -701,9 +648,6 @@ const HEADER_STYLE = `
       .field label{display:block; font-size:12px; font-weight:600; color:var(--text-dim); margin-bottom:6px;}
       .field input, .field select, .field textarea{width:100%; background:var(--surface-2); border:1px solid var(--border); color:var(--text); border-radius:9px; padding:9px 11px; font-size:13px; font-family:inherit;}
       .field textarea{resize:vertical; min-height:60px;}
-      .rate-note{font-size:10.5px; color:var(--text-dim); margin-top:6px; display:flex; align-items:center; gap:5px; flex-wrap:wrap;}
-      .rate-note input{width:62px; background:var(--surface); border:1px solid var(--border); color:var(--text); border-radius:6px; padding:2px 6px; font-size:11px; font-family:inherit;}
-      .rate-note #egp-rate-age{color:var(--text-dim);}
       .modal-foot{display:flex; justify-content:space-between; gap:10px; padding:16px 22px 20px;}
       .modal-foot .right{display:flex; gap:10px;}
     </style>
@@ -746,17 +690,16 @@ const HEADER_STYLE = `
             <label>Hours (est.)</label>
             <input type="number" min="0" id="f-hours" placeholder="0">
           </div>
-          <div class="field">
-            <label>Fee (USD)</label>
+          <div class="field full">
+            <label>Fees (USD)</label>
             <input type="number" min="0" step="0.01" id="f-fee-usd" placeholder="0">
           </div>
-          <div class="field">
-            <label>Fee (EGP)</label>
+          <div class="field full">
+            <label>Fees (EGP) <span style="font-weight:400;">— manual, not converted</span></label>
             <input type="number" min="0" step="0.01" id="f-fee-egp" placeholder="0">
-            <div class="rate-note">1 EGP ≈ <input type="number" id="f-egp-rate" step="0.0001" min="0"> SAR<span id="egp-rate-age"></span></div>
           </div>
           <div class="field full">
-            <label>Fees (SAR) <span style="font-weight:400;">— auto from USD × 3.75, or from EGP at the rate above</span></label>
+            <label>Fees (SAR) <span style="font-weight:400;">— auto from Fees (USD) × 3.75</span></label>
             <input type="number" min="0" step="0.01" id="f-fee" placeholder="0">
           </div>
           <div class="field full">
@@ -795,8 +738,6 @@ const HEADER_STYLE = `
     document.getElementById('f-hours').value = item ? (item.hours||'') : '';
     document.getElementById('f-fee-usd').value = item ? (item.feeUSD||'') : '';
     document.getElementById('f-fee-egp').value = item ? (item.feeEGP||'') : '';
-    document.getElementById('f-egp-rate').value = egpRate ? Number(egpRate.toFixed(4)) : '';
-    updateEgpRateAgeNote();
     document.getElementById('f-fee').value = item ? (item.fee||'') : '';
     document.getElementById('f-link').value = item ? (item.link||'') : '';
     document.getElementById('f-notes').value = item ? (item.notes||'') : '';
@@ -896,7 +837,7 @@ const HEADER_STYLE = `
 
   async function exportCSV(){
     const items = itemsForYear();
-    const header = ['Title','Category','Provider','Start','End','Status','Priority','Hours','Fee (USD)','Fee (EGP)','Fees (SAR)','Link','Notes'];
+    const header = ['Title','Category','Provider','Start','End','Status','Priority','Hours','Fees (USD)','Fees (EGP)','Fees (SAR)','Link','Notes'];
     const lines = [header.join(',')];
     items.forEach(i=>{
       const row = [i.title,i.category,i.provider||'',i.startDate||'',i.endDate||i.startDate||'',i.status,i.priority||'',i.hours||0,i.feeUSD||0,i.feeEGP||0,i.fee||0,i.link||'',i.notes||''];
@@ -941,27 +882,12 @@ const HEADER_STYLE = `
     });
     document.getElementById('add-btn').onclick = ()=>openModal(null);
     document.getElementById('export-btn').onclick = exportCSV;
-    // Always keep Fees (SAR) in step with Fee (USD): SAR is the fixed peg
+    // Always keep Fees (SAR) in step with Fees (USD): SAR is the fixed peg
     // (3.75) applied to whatever USD amount is typed, recalculated live.
+    // Fees (EGP) is manual only -- it's just recorded, not converted.
     document.getElementById('f-fee-usd').oninput = (e)=>{
       const usd = parseFloat(e.target.value);
       document.getElementById('f-fee').value = (!isNaN(usd) && usd >= 0) ? usdToSar(usd) : '';
-    };
-    // EGP floats against SAR (no fixed peg), so the rate itself is editable:
-    // live-fetched where possible (see fetchLiveEgpRate), falling back to
-    // whatever was last cached or typed in here.
-    document.getElementById('f-fee-egp').oninput = (e)=>{
-      const egp = parseFloat(e.target.value);
-      document.getElementById('f-fee').value = (!isNaN(egp) && egp >= 0) ? egpToSar(egp) : '';
-    };
-    document.getElementById('f-egp-rate').oninput = (e)=>{
-      const rate = parseFloat(e.target.value);
-      if(!isNaN(rate) && rate > 0){
-        saveEgpRateCache(rate);
-        updateEgpRateAgeNote();
-        const egp = parseFloat(document.getElementById('f-fee-egp').value);
-        if(!isNaN(egp) && egp >= 0) document.getElementById('f-fee').value = egpToSar(egp);
-      }
     };
     document.getElementById('f-status').onchange = (e)=>{ state.filterStatus = e.target.value; render(); };
     document.getElementById('f-category').onchange = (e)=>{ state.filterCategory = e.target.value; render(); };
@@ -980,10 +906,8 @@ const HEADER_STYLE = `
   }
 
   load();
-  loadEgpRateCache();
   render();
   initCloud();
-  fetchLiveEgpRate();
 })();
 </script>
 </body>
