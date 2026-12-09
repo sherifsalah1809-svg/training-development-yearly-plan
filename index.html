@@ -99,6 +99,12 @@ const HEADER_STYLE = `
   const SPREADSHEET_ID = '1U0FWfYtrBGEn1ILoizmuG79Z_ZWyY-VbVrZhzn69XaM';
   const SHEET_NAME = 'Sheet1';
   const SHEET_URL = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/edit`;
+  // A second tab in the same spreadsheet, auto-populated with every
+  // Completed item whenever data is saved, deleted, or refreshed. Its gid
+  // was returned when the "Certificates" sheet was created alongside Sheet1.
+  const CERT_SHEET_NAME = 'Certificates';
+  const CERT_SHEET_GID = '1875098699';
+  const CERT_SHEET_URL = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/edit#gid=${CERT_SHEET_GID}`;
 
   function rowToItem(row, rowNum){
     row = row || [];
@@ -180,7 +186,7 @@ const HEADER_STYLE = `
         const parsed = JSON.parse(raw);
         if(Array.isArray(parsed.items)) state.items = parsed.items;
         if(parsed.year) state.year = parsed.year;
-        if(parsed.view==='list'||parsed.view==='timeline') state.view = parsed.view;
+        if(parsed.view==='list'||parsed.view==='timeline'||parsed.view==='certificates') state.view = parsed.view;
         if(parsed.sortKey) state.sortKey = parsed.sortKey;
         if(parsed.sortDir==='asc'||parsed.sortDir==='desc') state.sortDir = parsed.sortDir;
       }
@@ -374,6 +380,27 @@ const HEADER_STYLE = `
     await backendClear([`${SHEET_NAME}!A${rowNum}:O${rowNum}`]);
   }
 
+  // Keeps the "Certificates" tab of the same spreadsheet mirroring every
+  // Completed item, newest first. Called after a save, a delete, or a manual
+  // refresh. Best-effort: a failure here should never block the main save/
+  // delete/refresh flow it was called from, so callers fire it without
+  // awaiting on its success.
+  async function syncCertificatesSheet(){
+    if(!state.cloud.available) return;
+    const completed = state.items
+      .filter(i => i.status === 'Completed')
+      .slice()
+      .sort((a,b) => (b.endDate||b.startDate||'').localeCompare(a.endDate||a.startDate||''));
+    const rows = completed.map(i => [
+      i.title, i.category, i.provider||'', i.endDate || i.startDate || '',
+      i.fee||0, i.certLink||'', i.link||'', i.notes||''
+    ]);
+    try{
+      await backendClear([`${CERT_SHEET_NAME}!A2:H1000`]);
+      if(rows.length) await backendUpdate(`${CERT_SHEET_NAME}!A2:H${rows.length+1}`, rows);
+    }catch(e){ /* best-effort mirror; the main sheet already has the data */ }
+  }
+
   function itemsForYear(){
     return state.items.filter(i=>{
       const sy = dateYear(i.startDate);
@@ -462,6 +489,7 @@ const HEADER_STYLE = `
           <div class="view-toggle">
             <button data-view="timeline" class="${state.view==='timeline'?'active':''}">Timeline</button>
             <button data-view="list" class="${state.view==='list'?'active':''}">List</button>
+            <button data-view="certificates" class="${state.view==='certificates'?'active':''}">Certificates</button>
           </div>
           <button class="btn btn-ghost" id="refresh-btn" title="Reload from Google Sheets"><span class="refresh-icon${state.cloud.syncing?' spinning':''}">⟳</span> Refresh</button>
           <button class="btn btn-ghost" id="export-btn">Export CSV</button>
@@ -469,7 +497,7 @@ const HEADER_STYLE = `
         </div>
         ${renderSyncBar()}
       </div>
-      <div class="main-wrap">${renderStats(s)}${renderFilters()}${state.view==='timeline' ? renderTimeline() : renderList()}</div>
+      <div class="main-wrap">${renderStats(s)}${state.view==='certificates' ? renderCertificates() : `${renderFilters()}${state.view==='timeline' ? renderTimeline() : renderList()}`}</div>
       ${renderFooter()}
       ${renderModalShell()}
     `;
@@ -663,6 +691,49 @@ const HEADER_STYLE = `
     </div>`;
   }
 
+  function renderCertificates(){
+    // Lifetime record, not scoped to the selected year -- a completed item
+    // from any year still belongs on this list.
+    const items = state.items
+      .filter(i => i.status === 'Completed')
+      .slice()
+      .sort((a,b) => (b.endDate||b.startDate||'').localeCompare(a.endDate||a.startDate||''));
+    const rows = items.map(i => `
+      <tr class="cert-row" data-id="${i.id}">
+        <td class="t-title">${esc(i.title)}${i.link?`<a href="${esc(i.link)}" target="_blank" rel="noopener" class="ext-link" title="Open link" onclick="event.stopPropagation()">↗</a>`:''}</td>
+        <td>${esc(i.category)}</td>
+        <td>${esc(i.provider||'—')}</td>
+        <td>${esc(fmtDate(i.endDate||i.startDate))||'—'}</td>
+        <td>${fmtSAR(i.fee)}</td>
+        <td>${i.certLink
+          ? `<a href="${esc(i.certLink)}" target="_blank" rel="noopener" class="cert-open-link" onclick="event.stopPropagation()">🎓 Open certificate</a>`
+          : `<span class="cert-missing">No certificate linked</span>`}</td>
+      </tr>`).join('');
+    return `
+    <style>
+      .cert-toolbar{display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; flex-wrap:wrap;}
+      .cert-toolbar h2{font-size:15px; margin:0;}
+      .cert-toolbar p{font-size:12.5px; color:var(--text-dim); margin:2px 0 0;}
+      .cert-open-link{color:var(--accent); text-decoration:none; font-weight:600;}
+      .cert-open-link:hover{text-decoration:underline;}
+      .cert-missing{color:var(--text-dim); font-style:italic; font-size:12.5px;}
+      .cert-row{cursor:pointer;}
+    </style>
+    <div class="cert-toolbar">
+      <div>
+        <h2>Completed Certificates</h2>
+        <p>${items.length} completed item${items.length===1?'':'s'} · kept in sync with the "${CERT_SHEET_NAME}" tab of the Google Sheet</p>
+      </div>
+      <a class="btn btn-ghost" href="${CERT_SHEET_URL}" target="_blank" rel="noopener">Open in Google Sheets ↗</a>
+    </div>
+    <div class="list-wrap">
+      <table>
+        <thead><tr><th>Title</th><th>Category</th><th>Provider</th><th>Completed</th><th>Fees (SAR)</th><th>Certificate</th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="6" style="text-align:center; padding:40px; color:var(--text-dim);">No completed items yet.</td></tr>`}</tbody>
+      </table>
+    </div>`;
+  }
+
   function renderFooter(){
     return `
     <style>
@@ -830,6 +901,7 @@ const HEADER_STYLE = `
         if(wasEditing && item._row){ await cloudUpdate(item); } else { await cloudAppend(item); }
         closeModal();
         await fetchFromSheet(); // resync so row numbers and any other device's changes line up
+        syncCertificatesSheet();
       }catch(e){
         saveBtn.disabled = false; saveBtn.textContent = 'Save';
         alert('Could not save to Google Sheets — check your connection and try again.');
@@ -861,6 +933,7 @@ const HEADER_STYLE = `
         await cloudClearRow(item._row);
         closeModal();
         await fetchFromSheet();
+        syncCertificatesSheet();
       }catch(e){
         deleteBtn.disabled = false; deleteBtn.textContent = 'Delete';
         alert('Could not delete from Google Sheets — check your connection and try again.');
@@ -910,6 +983,7 @@ const HEADER_STYLE = `
   async function manualRefresh(){
     if(backendMode === 'claude' || backendMode === 'oauth'){
       await fetchFromSheet();
+      syncCertificatesSheet();
     } else {
       await initCloud();
     }
@@ -933,11 +1007,17 @@ const HEADER_STYLE = `
       const usd = parseFloat(e.target.value);
       document.getElementById('f-fee').value = (!isNaN(usd) && usd >= 0) ? usdToSar(usd) : '';
     };
-    document.getElementById('f-status').onchange = (e)=>{ state.filterStatus = e.target.value; render(); };
-    document.getElementById('f-category').onchange = (e)=>{ state.filterCategory = e.target.value; render(); };
-    document.getElementById('f-search').oninput = (e)=>{ state.search = e.target.value; render(); document.getElementById('f-search').focus(); document.getElementById('f-search').value = state.search; document.getElementById('f-search').selectionStart = document.getElementById('f-search').selectionEnd = state.search.length; };
+    // The filters bar (status/category/search) isn't rendered in the
+    // Certificates view, so these elements may not exist -- guard with `?.`.
+    const fStatus = document.getElementById('f-status');
+    if(fStatus) fStatus.onchange = (e)=>{ state.filterStatus = e.target.value; render(); };
+    const fCategory = document.getElementById('f-category');
+    if(fCategory) fCategory.onchange = (e)=>{ state.filterCategory = e.target.value; render(); };
+    const fSearch = document.getElementById('f-search');
+    if(fSearch) fSearch.oninput = (e)=>{ state.search = e.target.value; render(); document.getElementById('f-search').focus(); document.getElementById('f-search').value = state.search; document.getElementById('f-search').selectionStart = document.getElementById('f-search').selectionEnd = state.search.length; };
     document.querySelectorAll('.item-card').forEach(c=>{ c.onclick = ()=>openModal(c.dataset.id); });
     document.querySelectorAll('tbody tr[data-id]').forEach(r=>{ r.onclick = ()=>openModal(r.dataset.id); });
+    document.querySelectorAll('.cert-row[data-id]').forEach(r=>{ r.onclick = ()=>openModal(r.dataset.id); });
     document.querySelectorAll('th.sortable').forEach(th=>{
       th.onclick = ()=>{
         const key = th.dataset.key;
