@@ -141,7 +141,7 @@ const HEADER_STYLE = `
 
   let state = {
     year: new Date().getFullYear(),
-    view: 'list', // timeline | list
+    view: 'dashboard', // dashboard | timeline | list | certificates
     filterStatus: 'All',
     filterCategory: 'All',
     search: '',
@@ -183,7 +183,7 @@ const HEADER_STYLE = `
         const parsed = JSON.parse(raw);
         if(Array.isArray(parsed.items)) state.items = parsed.items;
         if(parsed.year) state.year = parsed.year;
-        if(parsed.view==='list'||parsed.view==='timeline'||parsed.view==='certificates') state.view = parsed.view;
+        if(parsed.view==='list'||parsed.view==='timeline'||parsed.view==='certificates'||parsed.view==='dashboard') state.view = parsed.view;
         if(parsed.sortKey) state.sortKey = parsed.sortKey;
         if(parsed.sortDir==='asc'||parsed.sortDir==='desc') state.sortDir = parsed.sortDir;
       }
@@ -497,9 +497,10 @@ const HEADER_STYLE = `
             </div>
           </div>
           <div class="view-toggle">
+            <button data-view="dashboard" class="${state.view==='dashboard'?'active':''}">Dashboard</button>
             <button data-view="timeline" class="${state.view==='timeline'?'active':''}">Timeline</button>
-            <button data-view="list" class="${state.view==='list'?'active':''}">Planned Certificates</button>
-            <button data-view="certificates" class="${state.view==='certificates'?'active':''}">Completed Certificates</button>
+            <button data-view="list" class="${state.view==='list'?'active':''}">Planned</button>
+            <button data-view="certificates" class="${state.view==='certificates'?'active':''}">Completed</button>
           </div>
           <button class="btn btn-ghost" id="refresh-btn" title="Reload from Google Sheets"><span class="refresh-icon${state.cloud.syncing?' spinning':''}">⟳</span> Refresh</button>
           <button class="btn btn-ghost" id="export-btn">Export CSV</button>
@@ -508,7 +509,7 @@ const HEADER_STYLE = `
         </div>
         ${renderSyncBar()}
       </div>
-      <div class="main-wrap">${renderStats(s, state.view==='certificates')}${state.view==='certificates' ? renderCertificates() : `${renderFilters()}${state.view==='timeline' ? renderTimeline() : renderList()}`}</div>
+      <div class="main-wrap">${state.view==='dashboard' ? renderDashboard(s) : `${renderStats(s, true)}${state.view==='certificates' ? renderCertificates() : `${renderFilters()}${state.view==='timeline' ? renderTimeline() : renderList()}`}`}</div>
       ${renderFooter()}
       ${renderModalShell()}
     `;
@@ -544,6 +545,20 @@ const HEADER_STYLE = `
       ${showConnect ? `<button class="connect-btn" id="connect-google-btn">Sign in with Google</button>` : ''}
       <a class="sheet-link" href="${esc(SHEET_URL)}" target="_blank" rel="noopener" style="${showConnect ? '' : 'margin-left:auto;'}">Open in Google Sheets ↗</a>
     </div>`;
+  }
+
+  function renderDashboard(s){
+    return `
+    <style>
+      .dash-head{margin-bottom:18px;}
+      .dash-head h2{font-size:18px; margin:0 0 4px;}
+      .dash-head p{font-size:13px; color:var(--text-dim); margin:0;}
+    </style>
+    <div class="dash-head">
+      <h2>Dashboard</h2>
+      <p>An overview of your training &amp; development plan.</p>
+    </div>
+    ${renderStats(s, false)}`;
   }
 
   function renderStats(s, hideCards){
@@ -626,7 +641,7 @@ const HEADER_STYLE = `
       .cert-link{margin-left:5px; color:var(--text-dim); text-decoration:none;}
     </style>
     <div class="timeline-grid">${cols}</div>
-    ${isEmpty ? `<div class="empty-state"><div class="big">📚</div>No training items match your filters for ${state.year} -- use Planned Certificates to see items from other years.</div>` : ''}
+    ${isEmpty ? `<div class="empty-state"><div class="big">📚</div>No training items match your filters for ${state.year} -- use Planned to see items from other years.</div>` : ''}
     `;
   }
 
@@ -753,7 +768,7 @@ const HEADER_STYLE = `
     </style>
     <div class="cert-toolbar">
       <div>
-        <h2>Completed Certificates</h2>
+        <h2>Completed</h2>
       </div>
       <div class="cert-toolbar-actions">
         <input type="text" id="cert-search" class="cert-search" placeholder="Search title, category, provider…" value="${esc(state.certSearch||'')}">
