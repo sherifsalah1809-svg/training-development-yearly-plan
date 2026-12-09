@@ -145,6 +145,7 @@ const HEADER_STYLE = `
     filterStatus: 'All',
     filterCategory: 'All',
     search: '',
+    certSearch: '',
     editingId: null,
     modalOpen: false,
     sortKey: 'startDate',
@@ -708,10 +709,16 @@ const HEADER_STYLE = `
   function renderCertificates(){
     // Lifetime record, not scoped to the selected year -- a completed item
     // from any year still belongs on this list.
-    const items = state.items
+    const all = state.items
       .filter(i => i.status === 'Completed')
       .slice()
       .sort((a,b) => (b.endDate||b.startDate||'').localeCompare(a.endDate||a.startDate||''));
+    const q = (state.certSearch||'').trim().toLowerCase();
+    const items = q ? all.filter(i =>
+      i.title.toLowerCase().includes(q) ||
+      (i.provider||'').toLowerCase().includes(q) ||
+      i.category.toLowerCase().includes(q)
+    ) : all;
     const rows = items.map(i => `
       <tr class="cert-row" data-id="${i.id}">
         <td class="t-title">${esc(i.title)}${i.link?`<a href="${esc(i.link)}" target="_blank" rel="noopener" class="ext-link" title="Open link" onclick="event.stopPropagation()">↗</a>`:''}</td>
@@ -734,6 +741,8 @@ const HEADER_STYLE = `
       .cert-toolbar{display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; flex-wrap:wrap;}
       .cert-toolbar h2{font-size:15px; margin:0;}
       .cert-toolbar p{font-size:12.5px; color:var(--text-dim); margin:2px 0 0;}
+      .cert-toolbar-actions{display:flex; align-items:center; gap:10px; flex-wrap:wrap;}
+      .cert-search{background:var(--surface-2); border:1px solid var(--border); color:var(--text); border-radius:9px; padding:9px 12px; font-size:13px; font-family:inherit; min-width:220px;}
       .cert-open-link{color:var(--accent); text-decoration:none; font-weight:600;}
       .cert-open-link:hover{text-decoration:underline;}
       .cert-missing{color:var(--text-dim); font-style:italic; font-size:12.5px;}
@@ -745,14 +754,17 @@ const HEADER_STYLE = `
     <div class="cert-toolbar">
       <div>
         <h2>Completed Certificates</h2>
-        <p>${items.length} completed item${items.length===1?'':'s'} · kept in sync with the "${CERT_SHEET_NAME}" tab of the Google Sheet</p>
+        <p>${items.length} of ${all.length} completed item${all.length===1?'':'s'}${q?' matching your search':''} · kept in sync with the "${CERT_SHEET_NAME}" tab of the Google Sheet</p>
       </div>
-      <a class="btn btn-ghost" href="${CERT_SHEET_URL}" target="_blank" rel="noopener">Open in Google Sheets ↗</a>
+      <div class="cert-toolbar-actions">
+        <input type="text" id="cert-search" class="cert-search" placeholder="Search title, category, provider…" value="${esc(state.certSearch||'')}">
+        <a class="btn btn-ghost" href="${CERT_SHEET_URL}" target="_blank" rel="noopener">Open in Google Sheets ↗</a>
+      </div>
     </div>
     <div class="list-wrap">
       <table>
         <thead><tr><th>Title</th><th>Category</th><th>Provider</th><th>Completed</th><th>Certificate</th></tr></thead>
-        <tbody>${rows || `<tr><td colspan="5" style="text-align:center; padding:40px; color:var(--text-dim);">No completed items yet.</td></tr>`}</tbody>
+        <tbody>${rows || `<tr><td colspan="5" style="text-align:center; padding:40px; color:var(--text-dim);">${all.length===0?'No completed items yet.':'No completed items match your search.'}</td></tr>`}</tbody>
       </table>
     </div>`;
   }
@@ -1066,6 +1078,8 @@ const HEADER_STYLE = `
     if(fCategory) fCategory.onchange = (e)=>{ state.filterCategory = e.target.value; render(); };
     const fSearch = document.getElementById('f-search');
     if(fSearch) fSearch.oninput = (e)=>{ state.search = e.target.value; render(); document.getElementById('f-search').focus(); document.getElementById('f-search').value = state.search; document.getElementById('f-search').selectionStart = document.getElementById('f-search').selectionEnd = state.search.length; };
+    const certSearch = document.getElementById('cert-search');
+    if(certSearch) certSearch.oninput = (e)=>{ state.certSearch = e.target.value; render(); const el = document.getElementById('cert-search'); el.focus(); el.value = state.certSearch; el.selectionStart = el.selectionEnd = state.certSearch.length; };
     document.querySelectorAll('.item-card').forEach(c=>{ c.onclick = ()=>openModal(c.dataset.id); });
     document.querySelectorAll('tbody tr[data-id]').forEach(r=>{ r.onclick = ()=>openModal(r.dataset.id); });
     // .cert-row rows are plain <tr data-id> elements, so the generic
