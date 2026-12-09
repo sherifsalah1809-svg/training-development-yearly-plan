@@ -392,12 +392,11 @@ const HEADER_STYLE = `
       .slice()
       .sort((a,b) => (b.endDate||b.startDate||'').localeCompare(a.endDate||a.startDate||''));
     const rows = completed.map(i => [
-      i.title, i.category, i.provider||'', i.endDate || i.startDate || '',
-      i.fee||0, i.certLink||'', i.link||'', i.notes||''
+      i.title, i.category, i.provider||'', i.endDate || i.startDate || '', i.certLink||''
     ]);
     try{
-      await backendClear([`${CERT_SHEET_NAME}!A2:H1000`]);
-      if(rows.length) await backendUpdate(`${CERT_SHEET_NAME}!A2:H${rows.length+1}`, rows);
+      await backendClear([`${CERT_SHEET_NAME}!A2:E1000`]);
+      if(rows.length) await backendUpdate(`${CERT_SHEET_NAME}!A2:E${rows.length+1}`, rows);
     }catch(e){ /* best-effort mirror; the main sheet already has the data */ }
   }
 
@@ -497,7 +496,7 @@ const HEADER_STYLE = `
         </div>
         ${renderSyncBar()}
       </div>
-      <div class="main-wrap">${renderStats(s)}${state.view==='certificates' ? renderCertificates() : `${renderFilters()}${state.view==='timeline' ? renderTimeline() : renderList()}`}</div>
+      <div class="main-wrap">${renderStats(s, state.view==='certificates')}${state.view==='certificates' ? renderCertificates() : `${renderFilters()}${state.view==='timeline' ? renderTimeline() : renderList()}`}</div>
       ${renderFooter()}
       ${renderModalShell()}
     `;
@@ -535,20 +534,8 @@ const HEADER_STYLE = `
     </div>`;
   }
 
-  function renderStats(s){
-    return `
-    <style>
-      .main-wrap{max-width:1180px; margin:0 auto; padding:22px 24px 60px;}
-      .stat-grid{display:grid; grid-template-columns:repeat(6,1fr); gap:14px; margin-bottom:22px;}
-      @media (max-width:1100px){.stat-grid{grid-template-columns:repeat(3,1fr);}}
-      @media (max-width:640px){.stat-grid{grid-template-columns:repeat(2,1fr);}}
-      .stat-card{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:16px 18px; box-shadow:var(--shadow);}
-      .stat-card .num{font-size:26px; font-weight:800; line-height:1;}
-      .stat-card .lbl{font-size:12px; color:var(--text-dim); margin-top:6px; font-weight:600; text-transform:uppercase; letter-spacing:.03em;}
-      .stat-card.progress{grid-column:span 1;}
-      .bar-track{height:8px; border-radius:6px; background:var(--surface-2); margin-top:10px; overflow:hidden;}
-      .bar-fill{height:100%; background:linear-gradient(90deg,var(--accent),#7c7ff0); border-radius:6px; transition:width .3s;}
-    </style>
+  function renderStats(s, hideCards){
+    const cards = hideCards ? '' : `
     <div class="stat-grid">
       <div class="stat-card"><div class="num">${s.total}</div><div class="lbl">Total items</div></div>
       <div class="stat-card"><div class="num" style="color:var(--ok)">${s.completed}</div><div class="lbl">Completed</div></div>
@@ -561,6 +548,19 @@ const HEADER_STYLE = `
       </div>
       <div class="stat-card"><div class="num" style="font-size:20px">${fmtSAR(s.totalFees)}</div><div class="lbl">Total fees${s.totalFees? ` · ${fmtSAR(s.spentFees)} committed`:''}</div></div>
     </div>`;
+    return `
+    <style>
+      .main-wrap{max-width:1180px; margin:0 auto; padding:22px 24px 60px;}
+      .stat-grid{display:grid; grid-template-columns:repeat(6,1fr); gap:14px; margin-bottom:22px;}
+      @media (max-width:1100px){.stat-grid{grid-template-columns:repeat(3,1fr);}}
+      @media (max-width:640px){.stat-grid{grid-template-columns:repeat(2,1fr);}}
+      .stat-card{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:16px 18px; box-shadow:var(--shadow);}
+      .stat-card .num{font-size:26px; font-weight:800; line-height:1;}
+      .stat-card .lbl{font-size:12px; color:var(--text-dim); margin-top:6px; font-weight:600; text-transform:uppercase; letter-spacing:.03em;}
+      .stat-card.progress{grid-column:span 1;}
+      .bar-track{height:8px; border-radius:6px; background:var(--surface-2); margin-top:10px; overflow:hidden;}
+      .bar-fill{height:100%; background:linear-gradient(90deg,var(--accent),#7c7ff0); border-radius:6px; transition:width .3s;}
+    </style>${cards}`;
   }
 
   function renderFilters(){
@@ -698,26 +698,32 @@ const HEADER_STYLE = `
       .filter(i => i.status === 'Completed')
       .slice()
       .sort((a,b) => (b.endDate||b.startDate||'').localeCompare(a.endDate||a.startDate||''));
-    const rows = items.map(i => `
-      <tr class="cert-row" data-id="${i.id}">
-        <td class="t-title">${esc(i.title)}${i.link?`<a href="${esc(i.link)}" target="_blank" rel="noopener" class="ext-link" title="Open link" onclick="event.stopPropagation()">↗</a>`:''}</td>
-        <td>${esc(i.category)}</td>
-        <td>${esc(i.provider||'—')}</td>
-        <td>${esc(fmtDate(i.endDate||i.startDate))||'—'}</td>
-        <td>${fmtSAR(i.fee)}</td>
-        <td>${i.certLink
+    const cards = items.map(i => `
+      <div class="cert-card" data-id="${i.id}">
+        <div class="cert-card-title">${esc(i.title)}${i.link?`<a href="${esc(i.link)}" target="_blank" rel="noopener" class="ext-link" title="Open link" onclick="event.stopPropagation()">↗</a>`:''}</div>
+        <div class="cert-card-meta">${esc(i.category)}${i.provider? ' · '+esc(i.provider):''}</div>
+        <div class="cert-card-meta">${esc(fmtDate(i.endDate||i.startDate))||'—'}</div>
+        <div class="cert-card-foot">${i.certLink
           ? `<a href="${esc(i.certLink)}" target="_blank" rel="noopener" class="cert-open-link" onclick="event.stopPropagation()">🎓 Open certificate</a>`
-          : `<span class="cert-missing">No certificate linked</span>`}</td>
-      </tr>`).join('');
+          : `<span class="cert-missing">No certificate linked</span>`}</div>
+      </div>`).join('');
     return `
     <style>
       .cert-toolbar{display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:12px; flex-wrap:wrap;}
       .cert-toolbar h2{font-size:15px; margin:0;}
       .cert-toolbar p{font-size:12.5px; color:var(--text-dim); margin:2px 0 0;}
-      .cert-open-link{color:var(--accent); text-decoration:none; font-weight:600;}
+      .cert-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:12px;}
+      .cert-card{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px; box-shadow:var(--shadow); cursor:pointer; transition:border-color .12s;}
+      .cert-card:hover{border-color:var(--accent);}
+      .cert-card-title{font-size:13.5px; font-weight:700; margin-bottom:6px;}
+      .cert-card-meta{font-size:12px; color:var(--text-dim); margin-bottom:2px;}
+      .cert-card-foot{margin-top:10px;}
+      .cert-open-link{color:var(--accent); text-decoration:none; font-weight:600; font-size:12.5px;}
       .cert-open-link:hover{text-decoration:underline;}
-      .cert-missing{color:var(--text-dim); font-style:italic; font-size:12.5px;}
-      .cert-row{cursor:pointer;}
+      .cert-missing{color:var(--text-dim); font-style:italic; font-size:12px;}
+      .ext-link{margin-left:6px; color:var(--text-dim); text-decoration:none;}
+      .empty-state{text-align:center; padding:60px 20px; color:var(--text-dim);}
+      .empty-state .big{font-size:36px; margin-bottom:10px;}
     </style>
     <div class="cert-toolbar">
       <div>
@@ -726,12 +732,7 @@ const HEADER_STYLE = `
       </div>
       <a class="btn btn-ghost" href="${CERT_SHEET_URL}" target="_blank" rel="noopener">Open in Google Sheets ↗</a>
     </div>
-    <div class="list-wrap">
-      <table>
-        <thead><tr><th>Title</th><th>Category</th><th>Provider</th><th>Completed</th><th>Fees (SAR)</th><th>Certificate</th></tr></thead>
-        <tbody>${rows || `<tr><td colspan="6" style="text-align:center; padding:40px; color:var(--text-dim);">No completed items yet.</td></tr>`}</tbody>
-      </table>
-    </div>`;
+    ${cards ? `<div class="cert-grid">${cards}</div>` : `<div class="empty-state"><div class="big">🎓</div>No completed items yet.</div>`}`;
   }
 
   function renderFooter(){
@@ -1017,7 +1018,7 @@ const HEADER_STYLE = `
     if(fSearch) fSearch.oninput = (e)=>{ state.search = e.target.value; render(); document.getElementById('f-search').focus(); document.getElementById('f-search').value = state.search; document.getElementById('f-search').selectionStart = document.getElementById('f-search').selectionEnd = state.search.length; };
     document.querySelectorAll('.item-card').forEach(c=>{ c.onclick = ()=>openModal(c.dataset.id); });
     document.querySelectorAll('tbody tr[data-id]').forEach(r=>{ r.onclick = ()=>openModal(r.dataset.id); });
-    document.querySelectorAll('.cert-row[data-id]').forEach(r=>{ r.onclick = ()=>openModal(r.dataset.id); });
+    document.querySelectorAll('.cert-card[data-id]').forEach(r=>{ r.onclick = ()=>openModal(r.dataset.id); });
     document.querySelectorAll('th.sortable').forEach(th=>{
       th.onclick = ()=>{
         const key = th.dataset.key;
