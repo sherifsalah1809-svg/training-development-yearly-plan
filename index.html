@@ -57,10 +57,6 @@ const HEADER_STYLE = `
   .brand-mark{width:44px; height:44px; border-radius:12px; background:linear-gradient(135deg,var(--accent),#7c7ff0); display:flex; align-items:center; justify-content:center; color:#fff; font-weight:800; font-size:18px; flex-shrink:0;}
   .brand-text h1{font-size:24px; font-weight:800; margin:0; line-height:1.2;}
   .brand-text p{font-size:13px; color:var(--text-dim); margin:0;}
-  .year-select{display:flex; align-items:center; gap:6px; background:var(--surface-2); border:1px solid var(--border); border-radius:10px; padding:4px 6px;}
-  .year-select button{background:none; border:none; color:var(--text-dim); font-size:15px; width:26px; height:26px; border-radius:7px; display:flex; align-items:center; justify-content:center;}
-  .year-select button:hover{background:var(--border); color:var(--text);}
-  .year-select .yr{font-weight:700; font-size:14px; min-width:44px; text-align:center;}
   .btn{border:none; border-radius:10px; padding:9px 16px; font-size:13px; font-weight:600; display:inline-flex; align-items:center; gap:6px; transition:transform .08s, background .15s;}
   .btn:active{transform:scale(0.97);}
   .btn-primary{background:var(--accent); color:#fff;}
@@ -421,12 +417,11 @@ const HEADER_STYLE = `
   }
 
   function itemsForYear(){
-    return state.items.filter(i=>{
-      const sy = dateYear(i.startDate);
-      if(sy===null) return false;
-      const ey = dateYear(i.endDate) || sy;
-      return sy <= state.year && ey >= state.year;
-    });
+    // The year toggle is gone, so nothing is scoped to a single year anymore
+    // -- every item is in play everywhere (List, stats, CSV). The Timeline
+    // still only shows items that fall inside the current calendar year,
+    // simply because it lays out exactly 12 months of one year by design.
+    return state.items;
   }
   function filteredItems(){
     return itemsForYear().filter(i=>{
@@ -499,11 +494,6 @@ const HEADER_STYLE = `
               <h1>Training &amp; Development Plan</h1>
               <p>Personal yearly learning tracker</p>
             </div>
-          </div>
-          <div class="year-select">
-            <button id="yr-prev" aria-label="Previous year">‹</button>
-            <div class="yr">${state.year}</div>
-            <button id="yr-next" aria-label="Next year">›</button>
           </div>
           <div class="view-toggle">
             <button data-view="timeline" class="${state.view==='timeline'?'active':''}">Timeline</button>
@@ -635,7 +625,7 @@ const HEADER_STYLE = `
       .cert-link{margin-left:5px; color:var(--text-dim); text-decoration:none;}
     </style>
     <div class="timeline-grid">${cols}</div>
-    ${isEmpty ? `<div class="empty-state"><div class="big">📚</div>No training items match your filters for ${state.year}.</div>` : ''}
+    ${isEmpty ? `<div class="empty-state"><div class="big">📚</div>No training items match your filters for ${state.year} -- use Planned Certificates to see items from other years.</div>` : ''}
     `;
   }
 
@@ -710,7 +700,7 @@ const HEADER_STYLE = `
     <div class="list-wrap">
       <table>
         <thead><tr>${headCells}</tr></thead>
-        <tbody>${rows || `<tr><td colspan="10" style="text-align:center; padding:40px; color:var(--text-dim);">No items match your filters for ${state.year}.</td></tr>`}</tbody>
+        <tbody>${rows || `<tr><td colspan="10" style="text-align:center; padding:40px; color:var(--text-dim);">No items match your filters.</td></tr>`}</tbody>
       </table>
     </div>`;
   }
@@ -892,7 +882,7 @@ const HEADER_STYLE = `
     document.getElementById('f-title').value = item ? item.title : '';
     document.getElementById('f-cat').value = item ? item.category : CATEGORIES[0];
     document.getElementById('f-provider').value = item ? (item.provider||'') : '';
-    const defaultStart = state.year === new Date().getFullYear() ? todayISO() : `${state.year}-01-15`;
+    const defaultStart = todayISO();
     document.getElementById('f-start').value = item ? (item.startDate||'') : defaultStart;
     document.getElementById('f-end').value = item ? (item.endDate||item.startDate||'') : defaultStart;
     document.getElementById('f-status-field').value = item ? item.status : (defaultStatus || 'Planned');
@@ -1012,7 +1002,7 @@ const HEADER_STYLE = `
       lines.push(row.map(v=>`"${(v+'').replace(/"/g,'""')}"`).join(','));
     });
     const csv = lines.join('\n');
-    const filename = `training_plan_${state.year}.csv`;
+    const filename = `training_plan.csv`;
     if(downloadsCap){
       try{
         await downloadsCap.save({filename, data: csv});
@@ -1044,8 +1034,6 @@ const HEADER_STYLE = `
     const connectBtn = document.getElementById('connect-google-btn');
     if(connectBtn) connectBtn.onclick = ()=>window.connectGoogleSheets();
     document.getElementById('refresh-btn').onclick = manualRefresh;
-    document.getElementById('yr-prev').onclick = ()=>{ state.year--; save(); render(); };
-    document.getElementById('yr-next').onclick = ()=>{ state.year++; save(); render(); };
     document.querySelectorAll('.view-toggle button').forEach(b=>{
       b.onclick = ()=>{ state.view = b.dataset.view; save(); render(); };
     });
