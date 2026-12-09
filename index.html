@@ -206,7 +206,11 @@ const HEADER_STYLE = `
   // OAuth 2.0 Web Client ID (Google Cloud Console). Its authorized JavaScript
   // origin must match this page's origin (e.g. https://sherifsalah1809-svg.github.io).
   const GOOGLE_CLIENT_ID = '605839815987-7s7lp57j5kr95saqjugt2od2523b8fp1.apps.googleusercontent.com';
-  const SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+  // Certificate uploads (drag & drop) are saved to the signed-in user's own
+  // Google Drive, so the OAuth token needs drive.file (access limited to
+  // files this app creates) alongside the existing Sheets scope.
+  const OAUTH_SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file';
+  const MAX_CERT_FILE_BYTES = 2 * 1024 * 1024;
   const GOOGLE_CONNECTED_KEY = 'td_yearly_plan_google_connected';
   const POLL_MS = 20000;
 
@@ -229,7 +233,7 @@ const HEADER_STYLE = `
     if(tokenClient) return;
     tokenClient = google.accounts.oauth2.initTokenClient({
       client_id: GOOGLE_CLIENT_ID,
-      scope: SHEETS_SCOPE,
+      scope: OAUTH_SCOPES,
       callback: ()=>{}
     });
   }
@@ -393,27 +397,124 @@ const HEADER_STYLE = `
   // {code, message, retryable, ...} on things like a denied permission
   // prompt, a rate limit, or Google revoking access) into a message that
   // actually explains what happened, instead of a generic one-liner.
-  function describeCloudError(e, action){
+  function describeCloudError(e, action, service){
+    service = service || 'Google Sheets';
     const code = e && (e.code || e.name) || '';
     const msg = e && e.message ? String(e.message) : '';
     const preposition = action === 'delete' ? 'from' : 'to';
     let hint;
     if(/<!DOCTYPE html|<html/i.test(msg)){
-      // Not a Sheets API error at all -- Google's API never answers with an
-      // HTML page. A request that left the browser and came back as a full
+      // Not an API error at all -- Google's APIs never answer with an HTML
+      // page. A request that left the browser and came back as a full
       // webpage was swapped out somewhere in transit, which on a managed
       // network/device usually means a corporate proxy, firewall, or
       // security (DLP/CASB) tool blocked it before it reached Google.
       hint = ' This isn’t a response from Google — something on this network or device (a corporate proxy, firewall, or security filter) appears to be blocking the request. Try a different network, or check with IT if this keeps happening.';
-    } else if(/permission|denied|consent|auth/i.test(code+msg)){
-      hint = ' Google Sheets access may need to be re-approved — check for a permission prompt (it can appear behind this dialog), then try again.';
+    } else if(/permission|denied|consent|auth|insufficient/i.test(code+msg)){
+      hint = ` ${service} access may need to be re-approved — check for a permission prompt (it can appear behind this dialog), then try again. If you connected before this feature was added, you may need to sign in again to grant the extra access it needs.`;
     } else if(/rate|429|quota/i.test(code+msg)){
-      hint = ' Google Sheets is rate-limiting requests right now — wait a few seconds and try again.';
+      hint = ` ${service} is rate-limiting requests right now — wait a few seconds and try again.`;
     } else {
       hint = ' Check your connection and try again.';
     }
     const detail = msg ? ` (${msg.length > 300 ? msg.slice(0,300)+'…' : msg})` : '';
-    return `Could not ${action} ${preposition} Google Sheets${detail}.${hint}`;
+    return `Could not ${action} ${preposition} ${service}${detail}.${hint}`;
+  }
+
+  // ---------------- CERTIFICATE FILE UPLOAD (drag & drop -> Google Drive) ----------------
+  function fileToBase64(file){
+    return new Promise((resolve, reject)=>{
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = String(reader.result || '');
+        const comma = result.indexOf(',');
+        resolve(comma >= 0 ? result.slice(comma + 1) : result);
+      };
+      reader.onerror = () => reject(reader.error || new Error('Could not read the file.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // Uploads a local file to the signed-in user's own Google Drive and makes
+  // it viewable by anyone with the link, so the resulting URL works the same
+  // way a pasted certificate link always has. Works the same whether this is
+  // running inside the Claude artifact (via the Google Drive MCP connector)
+  // or on GitHub Pages (via a direct Drive REST API call using the OAuth
+  // token, which now also carries the drive.file scope).
+  async function driveUploadCertificate(file){
+    const base64 = await fileToBase64(file);
+    const mime = file.type || 'application/octet-stream';
+
+    if(backendMode === 'claude'){
+      if(!mcpNs) throw new Error('Google Drive isn’t available in this session.');
+      const created = await mcpNs.callTool('Google Drive', 'create_file', {
+        title: file.name,
+        base64Content: base64,
+        contentMimeType: mime,
+        disableConversionToGoogleType: true
+      });
+      const payload = created && created.payload;
+      const fileId = payload && (payload.id || payload.fileId);
+      if(!fileId) throw new Error('Google Drive did not return a file id.');
+      let link = null;
+      try{
+        const shared = await mcpNs.callTool('Google Drive', 'share_file', {
+          fileId, permissionId: 'anyoneWithLink', role: 'reader'
+        });
+        link = shared && shared.payload && shared.payload.shareableLink;
+      }catch(e){ /* file is uploaded either way; fall back to a standard view link below */ }
+      return link || `https://drive.google.com/file/d/${fileId}/view`;
+    }
+
+    // oauth mode: upload straight to the Drive REST API with the current
+    // access token (multipart/related: JSON metadata + base64 file body).
+    const token = await ensureFreshToken();
+    const boundary = 'tdplan_' + Math.random().toString(36).slice(2);
+    const metadata = JSON.stringify({ name: file.name, mimeType: mime });
+    const body =
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n` +
+      `--${boundary}\r\nContent-Type: ${mime}\r\nContent-Transfer-Encoding: base64\r\n\r\n${base64}\r\n` +
+      `--${boundary}--`;
+    const uploadRes = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': `multipart/related; boundary=${boundary}` },
+      body
+    });
+    if(!uploadRes.ok){ const txt = await uploadRes.text(); throw new Error('Drive API ' + uploadRes.status + ': ' + txt); }
+    const created = await uploadRes.json();
+    const fileId = created.id;
+    try{
+      await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}/permissions`, {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'reader', type: 'anyone' })
+      });
+    }catch(e){ /* file is uploaded either way; it just may not be link-shareable yet */ }
+    return `https://drive.google.com/file/d/${fileId}/view`;
+  }
+
+  async function handleCertFile(file){
+    if(file.size > MAX_CERT_FILE_BYTES){
+      alert(`"${file.name}" is ${(file.size/1024/1024).toFixed(1)} MB — please choose a file under 2 MB.`);
+      return;
+    }
+    const dz = document.getElementById('cert-dropzone');
+    const txt = document.getElementById('cert-dropzone-text');
+    if(!dz || !txt) return;
+    const original = txt.innerHTML;
+    dz.classList.add('busy');
+    txt.textContent = `Uploading "${truncate(file.name, 40)}"…`;
+    try{
+      const link = await driveUploadCertificate(file);
+      const linkInput = document.getElementById('f-cert-link');
+      if(linkInput) linkInput.value = link;
+      txt.textContent = `Uploaded "${truncate(file.name, 40)}" ✓ — link filled in above.`;
+    }catch(e){
+      console.error('Certificate upload failed:', e);
+      txt.innerHTML = original;
+      alert(describeCloudError(e, 'upload', 'Google Drive'));
+    }
+    dz.classList.remove('busy');
   }
 
   // Keeps the "Certificates" tab of the same spreadsheet mirroring every
@@ -833,6 +934,11 @@ const HEADER_STYLE = `
          is hidden, not removed, so saving still carries their (default)
          values through untouched. */
       .modal-overlay.cert-mode .cert-hide{display:none;}
+      .cert-dropzone{margin-top:8px; border:1.5px dashed var(--border); border-radius:9px; padding:12px; text-align:center; font-size:12px; line-height:1.5; color:var(--text-dim); cursor:pointer; transition:border-color .12s, background .12s;}
+      .cert-dropzone:hover{border-color:var(--accent);}
+      .cert-dropzone.drag-over{border-color:var(--accent); background:var(--surface-2);}
+      .cert-dropzone.busy{opacity:.6; pointer-events:none;}
+      .cert-dropzone .link-btn{background:none; border:none; padding:0; color:var(--accent); font-weight:600; font-size:inherit; font-family:inherit; cursor:pointer; text-decoration:underline;}
     </style>
     <div class="modal-overlay" id="modal-overlay">
       <div class="modal">
@@ -892,6 +998,11 @@ const HEADER_STYLE = `
           <div class="field">
             <label>Certificate (optional)</label>
             <input type="text" id="f-cert-link" placeholder="Link to certificate — Drive, PDF, etc.">
+            ${state.cloud.available ? `
+            <div class="cert-dropzone" id="cert-dropzone">
+              <span id="cert-dropzone-text">Drag &amp; drop a file here, or <button type="button" class="link-btn" id="cert-browse-btn">choose a file</button> — max 2&nbsp;MB, saved to your Google Drive</span>
+              <input type="file" id="cert-file-input" accept=".pdf,image/*" style="display:none;">
+            </div>` : ''}
           </div>
           <div class="field full cert-hide">
             <label>Notes</label>
@@ -1112,6 +1223,25 @@ const HEADER_STYLE = `
     if(fSearch) fSearch.oninput = (e)=>{ state.search = e.target.value; render(); document.getElementById('f-search').focus(); document.getElementById('f-search').value = state.search; document.getElementById('f-search').selectionStart = document.getElementById('f-search').selectionEnd = state.search.length; };
     const certSearch = document.getElementById('cert-search');
     if(certSearch) certSearch.oninput = (e)=>{ state.certSearch = e.target.value; render(); const el = document.getElementById('cert-search'); el.focus(); el.value = state.certSearch; el.selectionStart = el.selectionEnd = state.certSearch.length; };
+    // Certificate drag-and-drop upload -- only rendered when state.cloud.available.
+    const certDropzone = document.getElementById('cert-dropzone');
+    if(certDropzone){
+      const certFileInput = document.getElementById('cert-file-input');
+      certDropzone.onclick = ()=> certFileInput.click();
+      certDropzone.ondragover = (e)=>{ e.preventDefault(); certDropzone.classList.add('drag-over'); };
+      certDropzone.ondragleave = ()=> certDropzone.classList.remove('drag-over');
+      certDropzone.ondrop = (e)=>{
+        e.preventDefault();
+        certDropzone.classList.remove('drag-over');
+        const file = e.dataTransfer.files && e.dataTransfer.files[0];
+        if(file) handleCertFile(file);
+      };
+      certFileInput.onchange = (e)=>{
+        const file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if(file) handleCertFile(file);
+      };
+    }
     document.querySelectorAll('.item-card').forEach(c=>{ c.onclick = ()=>openModal(c.dataset.id); });
     document.querySelectorAll('tbody tr[data-id]').forEach(r=>{ r.onclick = ()=>openModal(r.dataset.id); });
     // .cert-row rows are plain <tr data-id> elements, so the generic
