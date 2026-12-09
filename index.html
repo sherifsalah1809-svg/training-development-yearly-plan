@@ -492,7 +492,8 @@ const HEADER_STYLE = `
           </div>
           <button class="btn btn-ghost" id="refresh-btn" title="Reload from Google Sheets"><span class="refresh-icon${state.cloud.syncing?' spinning':''}">⟳</span> Refresh</button>
           <button class="btn btn-ghost" id="export-btn">Export CSV</button>
-          <button class="btn btn-primary" id="add-btn">+ Add Training</button>
+          ${state.view==='list' ? `<button class="btn btn-primary" id="add-btn">+ Add Training</button>` : ''}
+          ${state.view==='certificates' ? `<button class="btn btn-primary" id="add-cert-btn">+ Add Certificate</button>` : ''}
         </div>
         ${renderSyncBar()}
       </div>
@@ -847,18 +848,19 @@ const HEADER_STYLE = `
     </div>`;
   }
 
-  function openModal(id){
+  function openModal(id, defaultStatus){
     state.editingId = id || null;
     const overlay = document.getElementById('modal-overlay');
     const item = id ? state.items.find(i=>i.id===id) : null;
-    document.getElementById('modal-title').textContent = item ? 'Edit Training' : 'Add Training';
+    const addingCert = !item && defaultStatus === 'Completed';
+    document.getElementById('modal-title').textContent = item ? 'Edit Training' : (addingCert ? 'Add Certificate' : 'Add Training');
     document.getElementById('f-title').value = item ? item.title : '';
     document.getElementById('f-cat').value = item ? item.category : CATEGORIES[0];
     document.getElementById('f-provider').value = item ? (item.provider||'') : '';
     const defaultStart = state.year === new Date().getFullYear() ? todayISO() : `${state.year}-01-15`;
     document.getElementById('f-start').value = item ? (item.startDate||'') : defaultStart;
     document.getElementById('f-end').value = item ? (item.endDate||item.startDate||'') : defaultStart;
-    document.getElementById('f-status-field').value = item ? item.status : 'Planned';
+    document.getElementById('f-status-field').value = item ? item.status : (defaultStatus || 'Planned');
     document.getElementById('f-priority').value = item ? (item.priority||'Medium') : 'Medium';
     document.getElementById('f-hours').value = item ? (item.hours||'') : '';
     document.getElementById('f-fee-usd').value = item ? (item.feeUSD||'') : '';
@@ -1010,7 +1012,12 @@ const HEADER_STYLE = `
     document.querySelectorAll('.view-toggle button').forEach(b=>{
       b.onclick = ()=>{ state.view = b.dataset.view; save(); render(); };
     });
-    document.getElementById('add-btn').onclick = ()=>openModal(null);
+    // add-btn only renders in the Planned Certificates (list) view, and
+    // add-cert-btn only in the Completed Certificates view -- guard both.
+    const addBtn = document.getElementById('add-btn');
+    if(addBtn) addBtn.onclick = ()=>openModal(null);
+    const addCertBtn = document.getElementById('add-cert-btn');
+    if(addCertBtn) addCertBtn.onclick = ()=>openModal(null, 'Completed');
     document.getElementById('export-btn').onclick = exportCSV;
     // Always keep Fees (SAR) in step with Fees (USD): SAR is the fixed peg
     // (3.75) applied to whatever USD amount is typed, recalculated live.
