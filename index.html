@@ -772,6 +772,13 @@ const HEADER_STYLE = `
       .field textarea{resize:vertical; min-height:60px;}
       .modal-foot{display:flex; justify-content:space-between; gap:10px; padding:16px 22px 20px;}
       .modal-foot .right{display:flex; gap:10px;}
+      /* Completed Certificates uses a trimmed-down form: just the fields
+         that actually appear in that view/sheet (Title, Category,
+         Provider, Completed Date, Certificate). Everything else -- Status,
+         Priority, Hours, the three Fee fields, training Link, and Notes --
+         is hidden, not removed, so saving still carries their (default)
+         values through untouched. */
+      .modal-overlay.cert-mode .cert-hide{display:none;}
     </style>
     <div class="modal-overlay" id="modal-overlay">
       <div class="modal">
@@ -793,38 +800,38 @@ const HEADER_STYLE = `
             <input type="text" id="f-provider" placeholder="e.g. PMI">
           </div>
           <div class="field">
-            <label>Start date</label>
+            <label id="f-start-label">Start date</label>
             <input type="date" id="f-start">
           </div>
-          <div class="field">
+          <div class="field cert-hide">
             <label>End date</label>
             <input type="date" id="f-end">
           </div>
-          <div class="field">
+          <div class="field cert-hide">
             <label>Status</label>
             <select id="f-status-field">${STATUSES.map(s=>`<option>${esc(s)}</option>`).join('')}</select>
           </div>
-          <div class="field">
+          <div class="field cert-hide">
             <label>Priority</label>
             <select id="f-priority"><option>Low</option><option selected>Medium</option><option>High</option></select>
           </div>
-          <div class="field">
+          <div class="field cert-hide">
             <label>Hours (est.)</label>
             <input type="number" min="0" id="f-hours" placeholder="0">
           </div>
-          <div class="field">
+          <div class="field cert-hide">
             <label>Fees (SAR)</label>
             <input type="number" min="0" step="0.01" id="f-fee" placeholder="0">
           </div>
-          <div class="field">
+          <div class="field cert-hide">
             <label>Fees (USD)</label>
             <input type="number" min="0" step="0.01" id="f-fee-usd" placeholder="0">
           </div>
-          <div class="field">
+          <div class="field cert-hide">
             <label>Fees (EGP)</label>
             <input type="number" min="0" step="0.01" id="f-fee-egp" placeholder="0">
           </div>
-          <div class="field">
+          <div class="field cert-hide">
             <label>Link (optional)</label>
             <input type="text" id="f-link" placeholder="https://…">
           </div>
@@ -832,7 +839,7 @@ const HEADER_STYLE = `
             <label>Certificate (optional)</label>
             <input type="text" id="f-cert-link" placeholder="Link to certificate — Drive, PDF, etc.">
           </div>
-          <div class="field full">
+          <div class="field full cert-hide">
             <label>Notes</label>
             <textarea id="f-notes" placeholder="Objectives, prerequisites, budget…"></textarea>
           </div>
@@ -852,8 +859,16 @@ const HEADER_STYLE = `
     state.editingId = id || null;
     const overlay = document.getElementById('modal-overlay');
     const item = id ? state.items.find(i=>i.id===id) : null;
-    const addingCert = !item && defaultStatus === 'Completed';
-    document.getElementById('modal-title').textContent = item ? 'Edit Training' : (addingCert ? 'Add Certificate' : 'Add Training');
+    // The Completed Certificates view uses a trimmed-down form -- just the
+    // fields that actually appear there (Title, Category, Provider,
+    // Completed Date, Certificate). This applies whether adding a new
+    // certificate or editing one opened from that view.
+    const certMode = state.view === 'certificates';
+    overlay.classList.toggle('cert-mode', certMode);
+    document.getElementById('modal-title').textContent = item
+      ? (certMode ? 'Edit Certificate' : 'Edit Training')
+      : (certMode ? 'Add Certificate' : 'Add Training');
+    document.getElementById('f-start-label').textContent = certMode ? 'Completed Date' : 'Start date';
     document.getElementById('f-title').value = item ? item.title : '';
     document.getElementById('f-cat').value = item ? item.category : CATEGORIES[0];
     document.getElementById('f-provider').value = item ? (item.provider||'') : '';
@@ -1025,6 +1040,13 @@ const HEADER_STYLE = `
     document.getElementById('f-fee-usd').oninput = (e)=>{
       const usd = parseFloat(e.target.value);
       document.getElementById('f-fee').value = (!isNaN(usd) && usd >= 0) ? usdToSar(usd) : '';
+    };
+    // In the Completed Certificates form, "Completed Date" is the only date
+    // field shown -- End date is hidden but still saved, so keep it mirrored.
+    document.getElementById('f-start').oninput = (e)=>{
+      if(document.getElementById('modal-overlay').classList.contains('cert-mode')){
+        document.getElementById('f-end').value = e.target.value;
+      }
     };
     // The filters bar (status/category/search) isn't rendered in the
     // Certificates view, so these elements may not exist -- guard with `?.`.
