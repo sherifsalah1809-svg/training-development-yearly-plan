@@ -229,7 +229,7 @@ const HEADER_STYLE = `
   // Google Drive, so the OAuth token needs drive.file (access limited to
   // files this app creates) alongside the existing Sheets scope.
   const OAUTH_SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file';
-  const MAX_CERT_FILE_BYTES = 2 * 1024 * 1024;
+  const MAX_CERT_FILE_BYTES = 3 * 1024 * 1024;
   // The "Add to Year Target" checkbox flags a Planned item as part of next
   // year's completion goal; the Dashboard lists everything flagged this way.
   // Bump this forward at the start of each year.
@@ -518,7 +518,7 @@ const HEADER_STYLE = `
 
   async function handleCertFile(file){
     if(file.size > MAX_CERT_FILE_BYTES){
-      alert(`"${file.name}" is ${(file.size/1024/1024).toFixed(1)} MB — please choose a file under 2 MB.`);
+      alert(`"${file.name}" is ${(file.size/1024/1024).toFixed(1)} MB — please choose a file under 3 MB.`);
       return;
     }
     const dz = document.getElementById('cert-dropzone');
@@ -1094,7 +1094,7 @@ const HEADER_STYLE = `
             <input type="text" id="f-cert-link" placeholder="Link to certificate — Drive, PDF, etc.">
             ${state.cloud.available ? `
             <div class="cert-dropzone" id="cert-dropzone">
-              <span id="cert-dropzone-text">Drag &amp; drop a file here, or <button type="button" class="link-btn" id="cert-browse-btn">choose a file</button> — max 2&nbsp;MB, saved to your Google Drive</span>
+              <span id="cert-dropzone-text">Drag &amp; drop a file here, or <button type="button" class="link-btn" id="cert-browse-btn">choose a file</button> — max 3&nbsp;MB, saved to your Google Drive</span>
               <input type="file" id="cert-file-input" accept=".pdf,image/*" style="display:none;">
             </div>` : ''}
           </div>
