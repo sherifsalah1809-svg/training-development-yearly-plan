@@ -487,8 +487,8 @@ const HEADER_STYLE = `
           </div>
           <div class="view-toggle">
             <button data-view="timeline" class="${state.view==='timeline'?'active':''}">Timeline</button>
-            <button data-view="list" class="${state.view==='list'?'active':''}">List</button>
-            <button data-view="certificates" class="${state.view==='certificates'?'active':''}">Certificates</button>
+            <button data-view="list" class="${state.view==='list'?'active':''}">Planned Certificates</button>
+            <button data-view="certificates" class="${state.view==='certificates'?'active':''}">Completed Certificates</button>
           </div>
           <button class="btn btn-ghost" id="refresh-btn" title="Reload from Google Sheets"><span class="refresh-icon${state.cloud.syncing?' spinning':''}">⟳</span> Refresh</button>
           <button class="btn btn-ghost" id="export-btn">Export CSV</button>
@@ -637,7 +637,10 @@ const HEADER_STYLE = `
   }
 
   function renderList(){
-    const items = filteredItems().slice().sort((a,b)=>compareItems(a,b,state.sortKey,state.sortDir));
+    // "Planned Certificates" -- Completed items have their own home in the
+    // Completed Certificates view, so they're excluded here even if the
+    // status filter is set to "All".
+    const items = filteredItems().filter(i=>i.status!=='Completed').slice().sort((a,b)=>compareItems(a,b,state.sortKey,state.sortDir));
     const rows = items.map(i=>{
       const sc = STATUS_COLORS[i.status] || STATUS_COLORS['Planned'];
       const pc = PRIORITY_COLORS[i.priority];
