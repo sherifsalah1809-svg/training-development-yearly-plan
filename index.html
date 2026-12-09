@@ -117,11 +117,12 @@ const HEADER_STYLE = `
       link: row[10]||'',
       notes: row[11]||'',
       feeUSD: Number(row[12])||0,
-      feeEGP: Number(row[13])||0
+      feeEGP: Number(row[13])||0,
+      certLink: row[14]||''
     };
   }
   function itemToRow(item){
-    return [item.id, item.title, item.category, item.provider||'', item.startDate||'', item.endDate||item.startDate||'', item.status, item.priority||'', item.hours||0, item.fee||0, item.link||'', item.notes||'', item.feeUSD||0, item.feeEGP||0];
+    return [item.id, item.title, item.category, item.provider||'', item.startDate||'', item.endDate||item.startDate||'', item.status, item.priority||'', item.hours||0, item.fee||0, item.link||'', item.notes||'', item.feeUSD||0, item.feeEGP||0, item.certLink||''];
   }
   // SAR has been pegged to the US dollar at this fixed rate by SAMA (Saudi
   // Central Bank) since 1986 -- it does not float, so no live FX lookup is
@@ -144,6 +145,8 @@ const HEADER_STYLE = `
     search: '',
     editingId: null,
     modalOpen: false,
+    sortKey: 'startDate',
+    sortDir: 'asc',
     items: [],
     cloud: { available: null, syncing: false, saving: false, lastSync: null, error: null } // available: null = still connecting
   };
@@ -178,11 +181,13 @@ const HEADER_STYLE = `
         if(Array.isArray(parsed.items)) state.items = parsed.items;
         if(parsed.year) state.year = parsed.year;
         if(parsed.view==='list'||parsed.view==='timeline') state.view = parsed.view;
+        if(parsed.sortKey) state.sortKey = parsed.sortKey;
+        if(parsed.sortDir==='asc'||parsed.sortDir==='desc') state.sortDir = parsed.sortDir;
       }
     }catch(e){ /* ignore corrupt cache */ }
   }
   function saveLocalCache(){
-    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify({items: state.items, year: state.year, view: state.view})); }catch(e){}
+    try{ localStorage.setItem(STORAGE_KEY, JSON.stringify({items: state.items, year: state.year, view: state.view, sortKey: state.sortKey, sortDir: state.sortDir})); }catch(e){}
   }
   // kept as the old name so existing calls elsewhere (year/view changes) still cache locally
   function save(){ saveLocalCache(); }
@@ -344,7 +349,7 @@ const HEADER_STYLE = `
   async function fetchFromSheet(){
     state.cloud.syncing = true; render();
     try{
-      const values = await backendGetValues(`${SHEET_NAME}!A2:N`);
+      const values = await backendGetValues(`${SHEET_NAME}!A2:O`);
       const items = values
         .map((row, idx) => rowToItem(row, idx + 2))
         .filter(i => i.title); // blank rows (e.g. after a delete) are skipped
@@ -363,10 +368,10 @@ const HEADER_STYLE = `
     return backendAppend(`${SHEET_NAME}!A1`, [itemToRow(item)]);
   }
   async function cloudUpdate(item){
-    await backendUpdate(`${SHEET_NAME}!A${item._row}:N${item._row}`, [itemToRow(item)]);
+    await backendUpdate(`${SHEET_NAME}!A${item._row}:O${item._row}`, [itemToRow(item)]);
   }
   async function cloudClearRow(rowNum){
-    await backendClear([`${SHEET_NAME}!A${rowNum}:N${rowNum}`]);
+    await backendClear([`${SHEET_NAME}!A${rowNum}:O${rowNum}`]);
   }
 
   function itemsForYear(){
@@ -376,6 +381,23 @@ const HEADER_STYLE = `
       const ey = dateYear(i.endDate) || sy;
       return sy <= state.year && ey >= state.year;
     });
+  }
+
+  // ---- schedule conflicts: two items whose date ranges overlap ----
+  function datesOverlap(a, b){
+    if(!a.startDate || !b.startDate) return false;
+    const aEnd = a.endDate || a.startDate, bEnd = b.endDate || b.startDate;
+    return a.startDate <= bEnd && b.startDate <= aEnd;
+  }
+  function conflictIdSet(){
+    const items = itemsForYear();
+    const ids = new Set();
+    for(let i=0; i<items.length; i++){
+      for(let j=i+1; j<items.length; j++){
+        if(datesOverlap(items[i], items[j])){ ids.add(items[i].id); ids.add(items[j].id); }
+      }
+    }
+    return ids;
   }
   function filteredItems(){
     return itemsForYear().filter(i=>{
@@ -407,6 +429,25 @@ const HEADER_STYLE = `
   function fmtSAR(n){ return `${(Number(n)||0).toLocaleString('en-US',{maximumFractionDigits:0})} SAR`; }
 
   function esc(s){ return (s||'').toString().replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+  // ---- list-view column sorting ----
+  const SORT_RANK = {
+    status: {'Planned':0,'In Progress':1,'Completed':2,'On Hold':3},
+    priority: {'Low':0,'Medium':1,'High':2}
+  };
+  function sortValue(item, key){
+    if(key==='status') return SORT_RANK.status[item.status] ?? 99;
+    if(key==='priority') return SORT_RANK.priority[item.priority] ?? 99;
+    if(key==='hours' || key==='fee') return Number(item[key])||0;
+    if(key==='title' || key==='category' || key==='provider') return (item[key]||'').toLowerCase();
+    return item[key]||''; // startDate, endDate: plain ISO-string compare
+  }
+  function compareItems(a, b, key, dir){
+    const va = sortValue(a, key), vb = sortValue(b, key);
+    let cmp = (typeof va === 'number' && typeof vb === 'number') ? va - vb : (va < vb ? -1 : va > vb ? 1 : 0);
+    if(cmp === 0) cmp = a.title.localeCompare(b.title); // stable tie-break
+    return dir === 'desc' ? -cmp : cmp;
+  }
 
   // ---------------- RENDER ----------------
   function render(){
@@ -531,6 +572,7 @@ const HEADER_STYLE = `
 
   function renderTimeline(){
     const items = filteredItems();
+    const conflicts = conflictIdSet();
     let cols = '';
     for(let m=0;m<12;m++){
       const mk = monthKey(state.year, m);
@@ -539,7 +581,7 @@ const HEADER_STYLE = `
         <div class="month-col">
           <div class="month-head">${MONTHS[m]}<span class="month-count">${monthItems.length}</span></div>
           <div class="month-body">
-            ${monthItems.length ? monthItems.map(cardHtml).join('') : ''}
+            ${monthItems.length ? monthItems.map(i=>cardHtml(i, conflicts)).join('') : ''}
           </div>
         </div>`;
     }
@@ -553,12 +595,15 @@ const HEADER_STYLE = `
       .month-body{padding:8px; display:flex; flex-direction:column; gap:7px; flex:1;}
       .item-card{background:var(--surface-2); border-radius:9px; padding:9px 10px; cursor:pointer; border:1px solid transparent; transition:border-color .12s;}
       .item-card:hover{border-color:var(--accent);}
+      .item-card.conflict{border-left:3px solid var(--danger);}
       .item-card .ic-title{font-size:12.5px; font-weight:700; line-height:1.3; margin-bottom:5px;}
       .item-card .ic-meta{font-size:10.5px; color:var(--text-dim);}
       .item-card .ic-notes{font-size:10.5px; color:var(--text-dim); font-style:italic; margin-top:4px; line-height:1.35;}
       .ic-pills{display:flex; flex-wrap:wrap; gap:5px; margin-top:6px;}
       .status-pill{display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:20px;}
       .priority-pill{display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:20px;}
+      .conflict-pill{display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:20px; background:var(--danger-bg); color:var(--danger);}
+      .cert-link{margin-left:5px; color:var(--text-dim); text-decoration:none;}
     </style>
     <div class="timeline-grid">${cols}</div>
     ${isEmpty ? `<div class="empty-state"><div class="big">📚</div>No training items match your filters for ${state.year}.</div>` : ''}
@@ -567,30 +612,34 @@ const HEADER_STYLE = `
 
   function truncate(s, n){ s = s||''; return s.length > n ? s.slice(0,n-1).trim()+'…' : s; }
 
-  function cardHtml(i){
+  function cardHtml(i, conflicts){
     const sc = STATUS_COLORS[i.status] || STATUS_COLORS['Planned'];
     const pc = PRIORITY_COLORS[i.priority];
+    const isConflict = conflicts && conflicts.has(i.id);
     return `
-      <div class="item-card" data-id="${i.id}">
-        <div class="ic-title">${esc(i.title)}</div>
+      <div class="item-card${isConflict?' conflict':''}" data-id="${i.id}">
+        <div class="ic-title">${esc(i.title)}${i.certLink?`<a href="${esc(i.certLink)}" target="_blank" rel="noopener" class="cert-link" title="Open certificate" onclick="event.stopPropagation()">🎓</a>`:''}</div>
         <div class="ic-meta">${esc(i.category)}${i.provider? ' · '+esc(i.provider):''}</div>
         <div class="ic-meta">${esc(fmtRange(i.startDate,i.endDate))}${i.fee? ' · '+esc(fmtSAR(i.fee)):''}</div>
         ${i.notes ? `<div class="ic-notes">${esc(truncate(i.notes, 80))}</div>` : ''}
         <div class="ic-pills">
           <span class="status-pill" style="background:${sc.bg}; color:${sc.fg}">${esc(i.status)}</span>
           ${pc ? `<span class="priority-pill" style="background:${pc.bg}; color:${pc.fg}">${esc(i.priority)}</span>` : ''}
+          ${isConflict ? `<span class="conflict-pill" title="Overlaps with another item's dates">⚠ Overlap</span>` : ''}
         </div>
       </div>`;
   }
 
   function renderList(){
-    const items = filteredItems().slice().sort((a,b)=>(a.startDate||'').localeCompare(b.startDate||'') || a.title.localeCompare(b.title));
+    const items = filteredItems().slice().sort((a,b)=>compareItems(a,b,state.sortKey,state.sortDir));
+    const conflicts = conflictIdSet();
     const rows = items.map(i=>{
       const sc = STATUS_COLORS[i.status] || STATUS_COLORS['Planned'];
       const pc = PRIORITY_COLORS[i.priority];
+      const isConflict = conflicts.has(i.id);
       return `
-      <tr data-id="${i.id}">
-        <td class="t-title">${esc(i.title)}${i.link?`<a href="${esc(i.link)}" target="_blank" rel="noopener" class="ext-link" title="Open link" onclick="event.stopPropagation()">↗</a>`:''}</td>
+      <tr data-id="${i.id}"${isConflict?' class="conflict"':''}>
+        <td class="t-title">${esc(i.title)}${i.link?`<a href="${esc(i.link)}" target="_blank" rel="noopener" class="ext-link" title="Open link" onclick="event.stopPropagation()">↗</a>`:''}${i.certLink?`<a href="${esc(i.certLink)}" target="_blank" rel="noopener" class="ext-link" title="Open certificate" onclick="event.stopPropagation()">🎓</a>`:''}${isConflict?`<span class="conflict-badge" title="Overlaps with another item's dates">⚠</span>`:''}</td>
         <td>${esc(i.category)}</td>
         <td>${esc(i.provider||'—')}</td>
         <td>${esc(fmtDate(i.startDate))||'—'}</td>
@@ -602,24 +651,40 @@ const HEADER_STYLE = `
         <td class="t-notes">${i.notes ? esc(truncate(i.notes, 60)) : '<span class="t-notes-empty">—</span>'}</td>
       </tr>`;
     }).join('');
+    const COLUMNS = [
+      {key:'title', label:'Title'}, {key:'category', label:'Category'}, {key:'provider', label:'Provider'},
+      {key:'startDate', label:'Start'}, {key:'endDate', label:'End'}, {key:'status', label:'Status'},
+      {key:'priority', label:'Priority'}, {key:'hours', label:'Hours'}, {key:'fee', label:'Fees (SAR)'}
+    ];
+    const headCells = COLUMNS.map(c=>{
+      const active = state.sortKey === c.key;
+      const arrow = active ? (state.sortDir==='asc' ? ' ▲' : ' ▼') : '';
+      return `<th class="sortable${active?' active':''}" data-key="${c.key}">${c.label}${arrow}</th>`;
+    }).join('') + `<th>Notes</th>`;
     return `
     <style>
       .list-wrap{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; box-shadow:var(--shadow); overflow-x:auto;}
       table{width:100%; border-collapse:collapse; font-size:13px;}
       thead th{text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--text-dim); padding:12px 14px; border-bottom:1px solid var(--border); background:var(--surface-2); white-space:nowrap;}
+      thead th.sortable{cursor:pointer; user-select:none;}
+      thead th.sortable:hover{color:var(--text);}
+      thead th.active{color:var(--accent);}
       tbody td{padding:12px 14px; border-bottom:1px solid var(--border); white-space:nowrap;}
       tbody tr{cursor:pointer;}
       tbody tr:hover{background:var(--surface-2);}
       tbody tr:last-child td{border-bottom:none;}
+      tbody tr.conflict{background:var(--danger-bg);}
+      tbody tr.conflict:hover{background:var(--danger-bg);}
       .t-title{font-weight:600; white-space:normal;}
       .ext-link{margin-left:6px; color:var(--text-dim); text-decoration:none;}
+      .conflict-badge{margin-left:6px; color:var(--danger); cursor:help;}
       .t-notes{color:var(--text-dim); font-style:italic; white-space:normal; max-width:240px;}
       .t-notes-empty{font-style:normal;}
       .priority-pill{display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:20px;}
     </style>
     <div class="list-wrap">
       <table>
-        <thead><tr><th>Title</th><th>Category</th><th>Provider</th><th>Start</th><th>End</th><th>Status</th><th>Priority</th><th>Hours</th><th>Fees (SAR)</th><th>Notes</th></tr></thead>
+        <thead><tr>${headCells}</tr></thead>
         <tbody>${rows || `<tr><td colspan="10" style="text-align:center; padding:40px; color:var(--text-dim);">No items match your filters for ${state.year}.</td></tr>`}</tbody>
       </table>
     </div>`;
@@ -707,6 +772,10 @@ const HEADER_STYLE = `
             <input type="text" id="f-link" placeholder="https://…">
           </div>
           <div class="field full">
+            <label>Certificate (optional)</label>
+            <input type="text" id="f-cert-link" placeholder="Link to certificate — Drive, PDF, etc.">
+          </div>
+          <div class="field full">
             <label>Notes</label>
             <textarea id="f-notes" placeholder="Objectives, prerequisites, budget…"></textarea>
           </div>
@@ -740,6 +809,7 @@ const HEADER_STYLE = `
     document.getElementById('f-fee-egp').value = item ? (item.feeEGP||'') : '';
     document.getElementById('f-fee').value = item ? (item.fee||'') : '';
     document.getElementById('f-link').value = item ? (item.link||'') : '';
+    document.getElementById('f-cert-link').value = item ? (item.certLink||'') : '';
     document.getElementById('f-notes').value = item ? (item.notes||'') : '';
     document.getElementById('delete-btn').style.display = item ? 'inline-flex' : 'none';
     state.modalOpen = true;
@@ -773,6 +843,7 @@ const HEADER_STYLE = `
       feeUSD: Number(document.getElementById('f-fee-usd').value)||0,
       feeEGP: Number(document.getElementById('f-fee-egp').value)||0,
       link: document.getElementById('f-link').value.trim(),
+      certLink: document.getElementById('f-cert-link').value.trim(),
       notes: document.getElementById('f-notes').value.trim()
     };
     const wasEditing = !!state.editingId;
@@ -837,10 +908,10 @@ const HEADER_STYLE = `
 
   async function exportCSV(){
     const items = itemsForYear();
-    const header = ['Title','Category','Provider','Start','End','Status','Priority','Hours','Fees (USD)','Fees (EGP)','Fees (SAR)','Link','Notes'];
+    const header = ['Title','Category','Provider','Start','End','Status','Priority','Hours','Fees (USD)','Fees (EGP)','Fees (SAR)','Link','Certificate','Notes'];
     const lines = [header.join(',')];
     items.forEach(i=>{
-      const row = [i.title,i.category,i.provider||'',i.startDate||'',i.endDate||i.startDate||'',i.status,i.priority||'',i.hours||0,i.feeUSD||0,i.feeEGP||0,i.fee||0,i.link||'',i.notes||''];
+      const row = [i.title,i.category,i.provider||'',i.startDate||'',i.endDate||i.startDate||'',i.status,i.priority||'',i.hours||0,i.feeUSD||0,i.feeEGP||0,i.fee||0,i.link||'',i.certLink||'',i.notes||''];
       lines.push(row.map(v=>`"${(v+'').replace(/"/g,'""')}"`).join(','));
     });
     const csv = lines.join('\n');
@@ -894,6 +965,14 @@ const HEADER_STYLE = `
     document.getElementById('f-search').oninput = (e)=>{ state.search = e.target.value; render(); document.getElementById('f-search').focus(); document.getElementById('f-search').value = state.search; document.getElementById('f-search').selectionStart = document.getElementById('f-search').selectionEnd = state.search.length; };
     document.querySelectorAll('.item-card').forEach(c=>{ c.onclick = ()=>openModal(c.dataset.id); });
     document.querySelectorAll('tbody tr[data-id]').forEach(r=>{ r.onclick = ()=>openModal(r.dataset.id); });
+    document.querySelectorAll('th.sortable').forEach(th=>{
+      th.onclick = ()=>{
+        const key = th.dataset.key;
+        if(state.sortKey === key){ state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc'; }
+        else { state.sortKey = key; state.sortDir = 'asc'; }
+        save(); render();
+      };
+    });
     document.getElementById('modal-close').onclick = closeModal;
     document.getElementById('cancel-btn').onclick = closeModal;
     document.getElementById('save-btn').onclick = saveFromModal;
