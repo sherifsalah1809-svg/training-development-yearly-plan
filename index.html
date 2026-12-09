@@ -382,23 +382,6 @@ const HEADER_STYLE = `
       return sy <= state.year && ey >= state.year;
     });
   }
-
-  // ---- schedule conflicts: two items whose date ranges overlap ----
-  function datesOverlap(a, b){
-    if(!a.startDate || !b.startDate) return false;
-    const aEnd = a.endDate || a.startDate, bEnd = b.endDate || b.startDate;
-    return a.startDate <= bEnd && b.startDate <= aEnd;
-  }
-  function conflictIdSet(){
-    const items = itemsForYear();
-    const ids = new Set();
-    for(let i=0; i<items.length; i++){
-      for(let j=i+1; j<items.length; j++){
-        if(datesOverlap(items[i], items[j])){ ids.add(items[i].id); ids.add(items[j].id); }
-      }
-    }
-    return ids;
-  }
   function filteredItems(){
     return itemsForYear().filter(i=>{
       if(state.filterStatus !== 'All' && i.status !== state.filterStatus) return false;
@@ -572,7 +555,6 @@ const HEADER_STYLE = `
 
   function renderTimeline(){
     const items = filteredItems();
-    const conflicts = conflictIdSet();
     let cols = '';
     for(let m=0;m<12;m++){
       const mk = monthKey(state.year, m);
@@ -581,7 +563,7 @@ const HEADER_STYLE = `
         <div class="month-col">
           <div class="month-head">${MONTHS[m]}<span class="month-count">${monthItems.length}</span></div>
           <div class="month-body">
-            ${monthItems.length ? monthItems.map(i=>cardHtml(i, conflicts)).join('') : ''}
+            ${monthItems.length ? monthItems.map(cardHtml).join('') : ''}
           </div>
         </div>`;
     }
@@ -595,14 +577,12 @@ const HEADER_STYLE = `
       .month-body{padding:8px; display:flex; flex-direction:column; gap:7px; flex:1;}
       .item-card{background:var(--surface-2); border-radius:9px; padding:9px 10px; cursor:pointer; border:1px solid transparent; transition:border-color .12s;}
       .item-card:hover{border-color:var(--accent);}
-      .item-card.conflict{border-left:3px solid var(--danger);}
       .item-card .ic-title{font-size:12.5px; font-weight:700; line-height:1.3; margin-bottom:5px;}
       .item-card .ic-meta{font-size:10.5px; color:var(--text-dim);}
       .item-card .ic-notes{font-size:10.5px; color:var(--text-dim); font-style:italic; margin-top:4px; line-height:1.35;}
       .ic-pills{display:flex; flex-wrap:wrap; gap:5px; margin-top:6px;}
       .status-pill{display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:20px;}
       .priority-pill{display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:20px;}
-      .conflict-pill{display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:20px; background:var(--danger-bg); color:var(--danger);}
       .cert-link{margin-left:5px; color:var(--text-dim); text-decoration:none;}
     </style>
     <div class="timeline-grid">${cols}</div>
@@ -612,12 +592,11 @@ const HEADER_STYLE = `
 
   function truncate(s, n){ s = s||''; return s.length > n ? s.slice(0,n-1).trim()+'…' : s; }
 
-  function cardHtml(i, conflicts){
+  function cardHtml(i){
     const sc = STATUS_COLORS[i.status] || STATUS_COLORS['Planned'];
     const pc = PRIORITY_COLORS[i.priority];
-    const isConflict = conflicts && conflicts.has(i.id);
     return `
-      <div class="item-card${isConflict?' conflict':''}" data-id="${i.id}">
+      <div class="item-card" data-id="${i.id}">
         <div class="ic-title">${esc(i.title)}${i.certLink?`<a href="${esc(i.certLink)}" target="_blank" rel="noopener" class="cert-link" title="Open certificate" onclick="event.stopPropagation()">🎓</a>`:''}</div>
         <div class="ic-meta">${esc(i.category)}${i.provider? ' · '+esc(i.provider):''}</div>
         <div class="ic-meta">${esc(fmtRange(i.startDate,i.endDate))}${i.fee? ' · '+esc(fmtSAR(i.fee)):''}</div>
@@ -625,21 +604,18 @@ const HEADER_STYLE = `
         <div class="ic-pills">
           <span class="status-pill" style="background:${sc.bg}; color:${sc.fg}">${esc(i.status)}</span>
           ${pc ? `<span class="priority-pill" style="background:${pc.bg}; color:${pc.fg}">${esc(i.priority)}</span>` : ''}
-          ${isConflict ? `<span class="conflict-pill" title="Overlaps with another item's dates">⚠ Overlap</span>` : ''}
         </div>
       </div>`;
   }
 
   function renderList(){
     const items = filteredItems().slice().sort((a,b)=>compareItems(a,b,state.sortKey,state.sortDir));
-    const conflicts = conflictIdSet();
     const rows = items.map(i=>{
       const sc = STATUS_COLORS[i.status] || STATUS_COLORS['Planned'];
       const pc = PRIORITY_COLORS[i.priority];
-      const isConflict = conflicts.has(i.id);
       return `
-      <tr data-id="${i.id}"${isConflict?' class="conflict"':''}>
-        <td class="t-title">${esc(i.title)}${i.link?`<a href="${esc(i.link)}" target="_blank" rel="noopener" class="ext-link" title="Open link" onclick="event.stopPropagation()">↗</a>`:''}${i.certLink?`<a href="${esc(i.certLink)}" target="_blank" rel="noopener" class="ext-link" title="Open certificate" onclick="event.stopPropagation()">🎓</a>`:''}${isConflict?`<span class="conflict-badge" title="Overlaps with another item's dates">⚠</span>`:''}</td>
+      <tr data-id="${i.id}">
+        <td class="t-title">${esc(i.title)}${i.link?`<a href="${esc(i.link)}" target="_blank" rel="noopener" class="ext-link" title="Open link" onclick="event.stopPropagation()">↗</a>`:''}${i.certLink?`<a href="${esc(i.certLink)}" target="_blank" rel="noopener" class="ext-link" title="Open certificate" onclick="event.stopPropagation()">🎓</a>`:''}</td>
         <td>${esc(i.category)}</td>
         <td>${esc(i.provider||'—')}</td>
         <td>${esc(fmtDate(i.startDate))||'—'}</td>
@@ -673,11 +649,8 @@ const HEADER_STYLE = `
       tbody tr{cursor:pointer;}
       tbody tr:hover{background:var(--surface-2);}
       tbody tr:last-child td{border-bottom:none;}
-      tbody tr.conflict{background:var(--danger-bg);}
-      tbody tr.conflict:hover{background:var(--danger-bg);}
       .t-title{font-weight:600; white-space:normal;}
       .ext-link{margin-left:6px; color:var(--text-dim); text-decoration:none;}
-      .conflict-badge{margin-left:6px; color:var(--danger); cursor:help;}
       .t-notes{color:var(--text-dim); font-style:italic; white-space:normal; max-width:240px;}
       .t-notes-empty{font-style:normal;}
       .priority-pill{display:inline-block; font-size:10.5px; font-weight:700; padding:2px 8px; border-radius:20px;}
