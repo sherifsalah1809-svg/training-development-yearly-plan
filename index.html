@@ -579,8 +579,7 @@ const HEADER_STYLE = `
     });
   }
 
-  function stats(){
-    const list = itemsForYear();
+  function computeStats(list){
     const total = list.length;
     const completed = list.filter(i=>i.status==='Completed').length;
     const inProgress = list.filter(i=>i.status==='In Progress').length;
@@ -592,6 +591,9 @@ const HEADER_STYLE = `
     const totalFees = list.reduce((a,i)=>a+(Number(i.fee)||0),0);
     const spentFees = list.filter(i=>i.status==='Completed'||i.status==='In Progress').reduce((a,i)=>a+(Number(i.fee)||0),0);
     return {total, completed, inProgress, planned, onHold, pct, totalHours, completedHours, totalFees, spentFees};
+  }
+  function stats(){
+    return computeStats(itemsForYear());
   }
 
   function fmtSAR(n){ return `${(Number(n)||0).toLocaleString('en-US',{maximumFractionDigits:0})} SAR`; }
@@ -653,7 +655,7 @@ const HEADER_STYLE = `
         </div>
         ${renderSyncBar()}
       </div>
-      <div class="main-wrap">${state.view==='dashboard' ? renderDashboard(s) : `${renderStats(s, true)}${state.view==='certificates' ? renderCertificates() : `${renderFilters()}${state.view==='timeline' ? renderTimeline() : renderList()}`}`}</div>
+      <div class="main-wrap">${state.view==='dashboard' ? renderDashboard() : `${renderStats(s, true)}${state.view==='certificates' ? renderCertificates() : `${renderFilters()}${state.view==='timeline' ? renderTimeline() : renderList()}`}`}</div>
       ${renderFooter()}
       ${renderModalShell()}
     `;
@@ -691,12 +693,17 @@ const HEADER_STYLE = `
     </div>`;
   }
 
-  function renderDashboard(s){
+  function renderDashboard(){
+    // The dashboard's stat cards are scoped to items flagged "Add to Year
+    // Target" only -- not the whole plan -- so they answer "how is the
+    // Year Target going", not "how is everything going".
+    const yearTargetAll = state.items.filter(i => i.yearTarget);
+    const targetStats = computeStats(yearTargetAll);
     // Planned/In Progress items flagged "Add to Year Target" in the
     // Add/Edit form -- a Completed item drops off this list on its own
     // since it already has its home in Completed Certificates.
-    const yearTargetItems = state.items
-      .filter(i => i.yearTarget && i.status !== 'Completed')
+    const yearTargetItems = yearTargetAll
+      .filter(i => i.status !== 'Completed')
       .slice()
       .sort((a,b) => (a.endDate||a.startDate||'').localeCompare(b.endDate||b.startDate||''));
     const ytRows = yearTargetItems.map(i => {
@@ -728,9 +735,9 @@ const HEADER_STYLE = `
     </style>
     <div class="dash-head">
       <h2>Dashboard</h2>
-      <p>An overview of your training &amp; development plan.</p>
+      <p>An overview of your ${YEAR_TARGET} Year Target items.</p>
     </div>
-    ${renderStats(s, false)}
+    ${renderStats(targetStats, false)}
     <div class="yt-section">
       <h3>${YEAR_TARGET} Year Target (${yearTargetItems.length})</h3>
       <div class="yt-list">
