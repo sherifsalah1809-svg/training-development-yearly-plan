@@ -754,11 +754,9 @@ const HEADER_STYLE = `
     <div class="cert-toolbar">
       <div>
         <h2>Completed Certificates</h2>
-        <p>${items.length} of ${all.length} completed item${all.length===1?'':'s'}${q?' matching your search':''} · kept in sync with the "${CERT_SHEET_NAME}" tab of the Google Sheet</p>
       </div>
       <div class="cert-toolbar-actions">
         <input type="text" id="cert-search" class="cert-search" placeholder="Search title, category, provider…" value="${esc(state.certSearch||'')}">
-        <a class="btn btn-ghost" href="${CERT_SHEET_URL}" target="_blank" rel="noopener">Open in Google Sheets ↗</a>
       </div>
     </div>
     <div class="list-wrap">
