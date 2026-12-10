@@ -655,13 +655,12 @@ const HEADER_STYLE = `
             <button data-view="certificates" class="${state.view==='certificates'?'active':''}">Completed</button>
           </div>
           <button class="btn btn-ghost" id="refresh-btn" title="Reload from Google Sheets"><span class="refresh-icon${state.cloud.syncing?' spinning':''}">⟳</span> Refresh</button>
-          <button class="btn btn-ghost" id="export-btn">Export CSV</button>
-          ${state.view==='list' ? `<button class="btn btn-primary" id="add-btn">+ Add Training</button>` : ''}
-          ${state.view==='certificates' ? `<button class="btn btn-primary" id="add-cert-btn">+ Add Certificate</button>` : ''}
           <div class="user-badge" title="Sherif Salah">
             <img class="user-avatar" src="avatar.jpg" alt="Sherif Salah">
             <span class="user-name">Sherif Salah</span>
           </div>
+          ${state.view==='list' ? `<button class="btn btn-primary" id="add-btn">+ Add Training</button>` : ''}
+          ${state.view==='certificates' ? `<button class="btn btn-primary" id="add-cert-btn">+ Add Certificate</button>` : ''}
         </div>
         ${renderSyncBar()}
       </div>
@@ -1275,35 +1274,6 @@ const HEADER_STYLE = `
     render();
   }
 
-  let downloadsCap = null;
-  if(window.claude && typeof window.claude.use === 'function'){
-    window.claude.use('downloads').then(d => { downloadsCap = d; }).catch(()=>{});
-  }
-
-  async function exportCSV(){
-    const items = itemsForYear();
-    const header = ['Title','Category','Provider','Start','End','Status','Priority','Hours','Fees (USD)','Fees (EGP)','Fees (SAR)','Link','Certificate','Notes'];
-    const lines = [header.join(',')];
-    items.forEach(i=>{
-      const row = [i.title,i.category,i.provider||'',i.startDate||'',i.endDate||i.startDate||'',i.status,i.priority||'',i.hours||0,i.feeUSD||0,i.feeEGP||0,i.fee||0,i.link||'',i.certLink||'',i.notes||''];
-      lines.push(row.map(v=>`"${(v+'').replace(/"/g,'""')}"`).join(','));
-    });
-    const csv = lines.join('\n');
-    const filename = `training_plan.csv`;
-    if(downloadsCap){
-      try{
-        await downloadsCap.save({filename, data: csv});
-        return;
-      }catch(e){ /* fall through to clipboard */ }
-    }
-    try{
-      await navigator.clipboard.writeText(csv);
-      alert('Downloads aren\'t available here, so the CSV was copied to your clipboard instead — paste it into a spreadsheet or text file.');
-    }catch(e){
-      alert('Could not download or copy the CSV in this view.');
-    }
-  }
-
   // Manual "Refresh" button: re-pull the latest rows from Google Sheets on
   // demand, instead of waiting for the 20s background poll. If we're not
   // connected yet (offline, or never signed in on this device), try to
@@ -1330,7 +1300,6 @@ const HEADER_STYLE = `
     if(addBtn) addBtn.onclick = ()=>openModal(null);
     const addCertBtn = document.getElementById('add-cert-btn');
     if(addCertBtn) addCertBtn.onclick = ()=>openModal(null, 'Completed');
-    document.getElementById('export-btn').onclick = exportCSV;
     // Always keep Fees (SAR) in step with Fees (USD): SAR is the fixed peg
     // (3.75) applied to whatever USD amount is typed, recalculated live.
     // Fees (EGP) is manual only -- it's just recorded, not converted.
