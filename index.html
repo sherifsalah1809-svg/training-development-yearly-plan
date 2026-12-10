@@ -280,6 +280,56 @@ const HEADER_STYLE = `
     try{ localStorage.setItem(DRIVE_FOLDER_ID_KEY, oauthDriveFolderId); }catch(e){}
     return oauthDriveFolderId;
   }
+
+  // One-time cleanup: certificates uploaded before the dedicated folder
+  // existed landed loose in Drive's root. This moves them in (no re-upload,
+  // so no duplicates or extra storage) the first time this browser connects
+  // after the folder was introduced. Only runs in 'oauth' mode -- these
+  // files were created by *this* OAuth app's drive.file-scoped token, so
+  // only that same token (not the Claude artifact's separate Drive
+  // connection) is allowed to move them.
+  const DRIVE_MIGRATED_KEY = 'td_yearly_plan_drive_migrated_v1';
+  function driveFileIdFromLink(link){
+    const m = /\/file\/d\/([a-zA-Z0-9_-]+)/.exec(link || '');
+    return m ? m[1] : null;
+  }
+  async function migrateRootCertificatesToFolder(){
+    let done = false;
+    try{ done = localStorage.getItem(DRIVE_MIGRATED_KEY) === '1'; }catch(e){}
+    if(done) return;
+    const ids = Array.from(new Set(state.items.map(i=>driveFileIdFromLink(i.certLink)).filter(Boolean)));
+    if(!ids.length){ try{ localStorage.setItem(DRIVE_MIGRATED_KEY, '1'); }catch(e){} return; }
+    try{
+      const token = await ensureFreshToken();
+      const folderId = await ensureOauthDriveFolder(token);
+      let moved = 0;
+      const failed = [];
+      for(const id of ids){
+        try{
+          const metaRes = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?fields=parents`, {
+            headers: { Authorization: 'Bearer ' + token }
+          });
+          if(!metaRes.ok) throw new Error('metadata ' + metaRes.status);
+          const meta = await metaRes.json();
+          const parents = meta.parents || [];
+          if(parents.length === 1 && parents[0] === folderId){ moved++; continue; } // already there
+          const params = new URLSearchParams({ addParents: folderId });
+          if(parents.length) params.set('removeParents', parents.join(','));
+          const updRes = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?${params.toString()}`, {
+            method: 'PATCH',
+            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+            body: '{}'
+          });
+          if(!updRes.ok) throw new Error('update ' + updRes.status);
+          moved++;
+        }catch(e){ failed.push(id); }
+      }
+      try{ localStorage.setItem(DRIVE_MIGRATED_KEY, '1'); }catch(e){}
+      if(failed.length){
+        console.warn(`Training & Development Plan: moved ${moved} existing certificate file(s) into the Drive folder; ${failed.length} couldn't be moved automatically (ids: ${failed.join(', ')}) -- likely uploaded from a different sign-in, so drag them into the folder manually in Drive.`);
+      }
+    }catch(e){ /* best effort -- leave the flag unset so it's retried on the next sign-in */ }
+  }
   // Certificate uploads (drag & drop) are saved to the signed-in user's own
   // Google Drive, so the OAuth token needs drive.file (access limited to
   // files this app creates) alongside the existing Sheets scope. userinfo.email
@@ -392,6 +442,7 @@ const HEADER_STYLE = `
       state.cloud.available = true;
       await fetchFromSheet();
       startPolling();
+      migrateRootCertificatesToFolder();
     }).catch((err) => {
       state.cloud.syncing = false;
       state.cloud.available = false;
@@ -427,6 +478,7 @@ const HEADER_STYLE = `
       state.cloud.available = true;
       await fetchFromSheet();
       startPolling();
+      migrateRootCertificatesToFolder();
     }catch(e){
       state.cloud.syncing = false;
       state.cloud.available = false;
