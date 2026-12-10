@@ -711,13 +711,17 @@ const HEADER_STYLE = `
       .sort((a,b) => (a.endDate||a.startDate||'').localeCompare(b.endDate||b.startDate||''));
     const ytRows = yearTargetItems.map(i => {
       const sc = STATUS_COLORS[i.status] || STATUS_COLORS['Planned'];
+      const pc = PRIORITY_COLORS[i.priority];
       return `
       <div class="yt-row" data-id="${i.id}">
         <div>
           <div class="yt-title">${esc(i.title)}</div>
           <div class="yt-meta">${esc(i.category)}${i.provider ? ' · '+esc(i.provider) : ''}${(i.endDate||i.startDate) ? ' · '+esc(fmtDate(i.endDate||i.startDate)) : ''}</div>
         </div>
-        <span class="status-pill" style="background:${sc.bg}; color:${sc.fg}">${esc(i.status)}</span>
+        <div class="yt-pills">
+          ${pc ? `<span class="priority-pill" style="background:${pc.bg}; color:${pc.fg}">${esc(i.priority)}</span>` : ''}
+          <span class="status-pill" style="background:${sc.bg}; color:${sc.fg}">${esc(i.status)}</span>
+        </div>
       </div>`;
     }).join('');
     return `
@@ -734,7 +738,9 @@ const HEADER_STYLE = `
       .yt-title{font-weight:600; font-size:13.5px;}
       .yt-meta{font-size:12px; color:var(--text-dim); margin-top:2px;}
       .yt-empty{padding:24px 16px; text-align:center; color:var(--text-dim); font-size:13px; cursor:default;}
+      .yt-pills{display:flex; align-items:center; gap:6px; flex-shrink:0;}
       .status-pill{display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:20px; white-space:nowrap;}
+      .priority-pill{display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:20px; white-space:nowrap;}
     </style>
     <div class="dash-head">
       <h2>Dashboard</h2>
