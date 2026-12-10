@@ -715,7 +715,7 @@ const HEADER_STYLE = `
       return `
       <div class="yt-row" data-id="${i.id}">
         <div>
-          <div class="yt-title">${esc(i.title)}</div>
+          <div class="yt-title">${esc(i.title)}${i.link?`<a href="${esc(i.link)}" target="_blank" rel="noopener" class="ext-link" title="Open link" onclick="event.stopPropagation()">↗</a>`:''}</div>
           <div class="yt-meta">${esc(i.category)}${i.provider ? ' · '+esc(i.provider) : ''}${(i.endDate||i.startDate) ? ' · '+esc(fmtDate(i.endDate||i.startDate)) : ''}</div>
         </div>
         <div class="yt-pills">
@@ -741,6 +741,7 @@ const HEADER_STYLE = `
       .yt-pills{display:flex; align-items:center; gap:6px; flex-shrink:0;}
       .status-pill{display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:20px; white-space:nowrap;}
       .priority-pill{display:inline-block; font-size:10px; font-weight:700; padding:2px 7px; border-radius:20px; white-space:nowrap;}
+      .ext-link{margin-left:5px; color:var(--text-dim); text-decoration:none;}
     </style>
     <div class="dash-head">
       <h2>Dashboard</h2>
@@ -848,7 +849,7 @@ const HEADER_STYLE = `
     const pc = PRIORITY_COLORS[i.priority];
     return `
       <div class="item-card" data-id="${i.id}">
-        <div class="ic-title">${esc(i.title)}${i.certLink?`<a href="${esc(i.certLink)}" target="_blank" rel="noopener" class="cert-link" title="Open certificate" onclick="event.stopPropagation()">🎓</a>`:''}</div>
+        <div class="ic-title">${esc(i.title)}${i.link?`<a href="${esc(i.link)}" target="_blank" rel="noopener" class="cert-link" title="Open link" onclick="event.stopPropagation()">↗</a>`:''}${i.certLink?`<a href="${esc(i.certLink)}" target="_blank" rel="noopener" class="cert-link" title="Open certificate" onclick="event.stopPropagation()">🎓</a>`:''}</div>
         <div class="ic-meta">${esc(i.category)}${i.provider? ' · '+esc(i.provider):''}</div>
         <div class="ic-meta">${esc(fmtRange(i.startDate,i.endDate))}${i.fee? ' · '+esc(fmtSAR(i.fee)):''}</div>
         ${i.notes ? `<div class="ic-notes">${esc(truncate(i.notes, 80))}</div>` : ''}
