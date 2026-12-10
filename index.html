@@ -181,14 +181,17 @@ const HEADER_STYLE = `
   function itemStartKey(i){ return monthKey(dateYear(i.startDate), dateMonth(i.startDate)); }
   function itemEndKey(i){ const e=i.endDate||i.startDate; return monthKey(dateYear(e), dateMonth(e)); }
   function todayISO(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
-  function fmtDate(iso){ if(!iso) return ''; return `${MONTHS[dateMonth(iso)]} ${dateDay(iso)}`; }
+  function todayMonthISO(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`; }
+  // Start/End are month/year only now (day is always a synthetic "01"), so
+  // show "Mon YYYY" rather than a day-level date.
+  function fmtDate(iso){ if(!iso) return ''; return `${MONTHS[dateMonth(iso)]} ${dateYear(iso)}`; }
   function fmtRange(start,end){
     if(!start) return '';
     if(!end || end===start) return fmtDate(start);
     const sy=dateYear(start), ey=dateYear(end);
-    if(sy===ey && dateMonth(start)===dateMonth(end)) return `${MONTHS[dateMonth(start)]} ${dateDay(start)}–${dateDay(end)}`;
-    if(sy===ey) return `${fmtDate(start)} – ${fmtDate(end)}`;
-    return `${fmtDate(start)} ${sy} – ${fmtDate(end)} ${ey}`;
+    if(sy===ey && dateMonth(start)===dateMonth(end)) return fmtDate(start);
+    if(sy===ey) return `${MONTHS[dateMonth(start)]} – ${fmtDate(end)}`;
+    return `${fmtDate(start)} – ${fmtDate(end)}`;
   }
 
   function load(){
@@ -1051,8 +1054,8 @@ const HEADER_STYLE = `
             <input type="text" id="f-provider" placeholder="e.g. PMI">
           </div>
           <div class="field">
-            <label id="f-start-label">Start date</label>
-            <input type="date" id="f-start" class="start-date-input">
+            <label id="f-start-label">Start (month/year)</label>
+            <input type="month" id="f-start" class="start-date-input">
             <select id="f-start-year" class="start-year-input">${(() => {
               const cy = new Date().getFullYear();
               let opts = '';
@@ -1061,8 +1064,8 @@ const HEADER_STYLE = `
             })()}</select>
           </div>
           <div class="field cert-hide">
-            <label>End date</label>
-            <input type="date" id="f-end">
+            <label>End (month/year)</label>
+            <input type="month" id="f-end">
           </div>
           <div class="field cert-hide">
             <label>Status</label>
@@ -1095,7 +1098,7 @@ const HEADER_STYLE = `
             <input type="number" min="0" step="0.01" id="f-fee-egp" placeholder="0">
           </div>
           <div class="field full cert-hide">
-            <label>Link (optional)</label>
+            <label>Link</label>
             <input type="text" id="f-link" placeholder="https://…">
           </div>
           <div class="field cert-only">
@@ -1136,13 +1139,13 @@ const HEADER_STYLE = `
     document.getElementById('modal-title').textContent = item
       ? (certMode ? 'Edit Certificate' : 'Edit Training')
       : (certMode ? 'Add Certificate' : 'Add Training');
-    document.getElementById('f-start-label').textContent = certMode ? 'Completed Year' : 'Start date';
+    document.getElementById('f-start-label').textContent = certMode ? 'Completed Year' : 'Start (month/year)';
     document.getElementById('f-title').value = item ? item.title : '';
     document.getElementById('f-cat').value = item ? item.category : CATEGORIES[0];
     document.getElementById('f-provider').value = item ? (item.provider||'') : '';
-    const defaultStart = todayISO();
-    document.getElementById('f-start').value = item ? (item.startDate||'') : defaultStart;
-    document.getElementById('f-end').value = item ? (item.endDate||item.startDate||'') : defaultStart;
+    const defaultStart = todayMonthISO();
+    document.getElementById('f-start').value = item ? (item.startDate||'').slice(0,7) : defaultStart;
+    document.getElementById('f-end').value = item ? (item.endDate||item.startDate||'').slice(0,7) : defaultStart;
     // Completed Certificates asks only for a year; keep the year <select>
     // showing whatever year the hidden date input above ends up holding.
     document.getElementById('f-start-year').value = String(
@@ -1173,10 +1176,15 @@ const HEADER_STYLE = `
   async function saveFromModal(){
     const title = document.getElementById('f-title').value.trim();
     if(!title){ document.getElementById('f-title').focus(); return; }
-    const startDate = document.getElementById('f-start').value;
-    if(!startDate){ document.getElementById('f-start').focus(); return; }
-    let endDate = document.getElementById('f-end').value || startDate;
-    if(endDate < startDate){ alert('End date cannot be before the start date.'); document.getElementById('f-end').focus(); return; }
+    // f-start/f-end are type="month" (value "YYYY-MM") -- store them as the
+    // 1st of that month so the rest of the app keeps working with plain
+    // ISO dates (sorting, Sheet columns, etc. are unaffected by day=01).
+    const startMonth = document.getElementById('f-start').value;
+    if(!startMonth){ document.getElementById('f-start').focus(); return; }
+    let endMonth = document.getElementById('f-end').value || startMonth;
+    if(endMonth < startMonth){ alert('End date cannot be before the start date.'); document.getElementById('f-end').focus(); return; }
+    const startDate = `${startMonth}-01`;
+    const endDate = `${endMonth}-01`;
     const data = {
       title,
       category: document.getElementById('f-cat').value,
@@ -1325,9 +1333,9 @@ const HEADER_STYLE = `
       }
     };
     document.getElementById('f-start-year').onchange = (e)=>{
-      const iso = `${e.target.value}-01-01`;
-      document.getElementById('f-start').value = iso;
-      document.getElementById('f-end').value = iso;
+      const month = `${e.target.value}-01`;
+      document.getElementById('f-start').value = month;
+      document.getElementById('f-end').value = month;
     };
     // The filters bar (status/category/search) isn't rendered in the
     // Certificates view, so these elements may not exist -- guard with `?.`.
