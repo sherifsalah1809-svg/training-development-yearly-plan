@@ -231,10 +231,15 @@ const HEADER_STYLE = `
   // OAuth 2.0 Web Client ID (Google Cloud Console). Its authorized JavaScript
   // origin must match this page's origin (e.g. https://sherifsalah1809-svg.github.io).
   const GOOGLE_CLIENT_ID = '605839815987-7s7lp57j5kr95saqjugt2od2523b8fp1.apps.googleusercontent.com';
+  // This app is personal -- it should only ever read/write Sherif's own
+  // Google Sheet and Drive, never another signed-in Google account's data.
+  const ALLOWED_GOOGLE_EMAIL = 'sherifsalah1809@gmail.com';
   // Certificate uploads (drag & drop) are saved to the signed-in user's own
   // Google Drive, so the OAuth token needs drive.file (access limited to
-  // files this app creates) alongside the existing Sheets scope.
-  const OAUTH_SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file';
+  // files this app creates) alongside the existing Sheets scope. userinfo.email
+  // (a basic, non-sensitive scope) lets us check *which* account signed in,
+  // so we can reject anything that isn't ALLOWED_GOOGLE_EMAIL above.
+  const OAUTH_SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email';
   const MAX_CERT_FILE_BYTES = 3 * 1024 * 1024;
   // The "Add to Year Target" checkbox flags a Planned item as part of next
   // year's completion goal; the Dashboard lists everything flagged this way.
@@ -266,19 +271,48 @@ const HEADER_STYLE = `
       callback: ()=>{}
     });
   }
+  // Confirms *which* Google account a token belongs to. Throws a
+  // WrongAccountError (carrying the actual email) if it isn't
+  // ALLOWED_GOOGLE_EMAIL, so the caller can reject the sign-in instead of
+  // quietly reading/writing someone else's Drive.
+  function WrongAccountError(email){ this.email = email || 'another Google account'; this.wrongAccount = true; }
+  WrongAccountError.prototype = Object.create(Error.prototype);
+  function verifyAccountEmail(token){
+    return fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + token } })
+      .then(res => { if(!res.ok) throw new Error('Could not verify the signed-in Google account.'); return res.json(); })
+      .then(info => {
+        const email = (info.email || '').toLowerCase();
+        if(email !== ALLOWED_GOOGLE_EMAIL.toLowerCase()) throw new WrongAccountError(info.email);
+        return email;
+      });
+  }
   function requestToken(opts){
     opts = opts || {};
     return loadGis().then(() => new Promise((resolve, reject) => {
       ensureTokenClient();
       tokenClient.callback = (resp) => {
         if(!resp || resp.error){ reject(resp || new Error('no token')); return; }
-        accessToken = resp.access_token;
-        tokenExpiresAt = Date.now() + ((parseInt(resp.expires_in, 10) || 3500) * 1000);
-        try{ localStorage.setItem(GOOGLE_CONNECTED_KEY, '1'); }catch(e){}
-        resolve(accessToken);
+        const token = resp.access_token;
+        const expiresAt = Date.now() + ((parseInt(resp.expires_in, 10) || 3500) * 1000);
+        verifyAccountEmail(token).then(() => {
+          accessToken = token;
+          tokenExpiresAt = expiresAt;
+          try{ localStorage.setItem(GOOGLE_CONNECTED_KEY, '1'); }catch(e){}
+          resolve(accessToken);
+        }).catch(err => {
+          // Wrong account (or the check itself failed) -- revoke the token
+          // immediately rather than let the app read/write under it, and
+          // forget any "stay signed in" flag so we don't silently retry it.
+          try{ google.accounts.oauth2.revoke(token, ()=>{}); }catch(e){}
+          try{ localStorage.removeItem(GOOGLE_CONNECTED_KEY); }catch(e){}
+          reject(err);
+        });
       };
       tokenClient.error_callback = (err) => reject(err);
-      tokenClient.requestAccessToken({ prompt: opts.prompt != null ? opts.prompt : 'consent' });
+      tokenClient.requestAccessToken({
+        prompt: opts.prompt != null ? opts.prompt : 'consent',
+        hint: ALLOWED_GOOGLE_EMAIL
+      });
     }));
   }
   function ensureFreshToken(){
@@ -312,9 +346,12 @@ const HEADER_STYLE = `
       state.cloud.available = true;
       await fetchFromSheet();
       startPolling();
-    }).catch(() => {
+    }).catch((err) => {
       state.cloud.syncing = false;
       state.cloud.available = false;
+      state.cloud.error = (err && err.wrongAccount)
+        ? `Signed in as ${err.email} — this app only works with ${ALLOWED_GOOGLE_EMAIL}. Choose "Use another account" and sign in with that one.`
+        : null;
       render();
     });
   };
@@ -347,6 +384,9 @@ const HEADER_STYLE = `
     }catch(e){
       state.cloud.syncing = false;
       state.cloud.available = false;
+      state.cloud.error = (e && e.wrongAccount)
+        ? `Signed in as ${e.email} — this app only works with ${ALLOWED_GOOGLE_EMAIL}. Choose "Use another account" and sign in with that one.`
+        : null;
       render();
     }
   }
@@ -676,7 +716,7 @@ const HEADER_STYLE = `
     let dot = 'var(--hold)', label = 'Connecting to Google Sheets…', showConnect = false;
     if(c.available === false){
       dot = 'var(--danger)';
-      label = 'Offline — changes are saved on this device only';
+      label = c.error || 'Offline — changes are saved on this device only';
       showConnect = backendMode !== 'claude';
     }
     else if(c.error){ dot = 'var(--warn)'; label = c.error; }
