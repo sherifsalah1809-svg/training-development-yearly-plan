@@ -57,6 +57,9 @@ const HEADER_STYLE = `
   .brand-mark{width:44px; height:44px; border-radius:12px; background:linear-gradient(135deg,var(--accent),#7c7ff0); display:flex; align-items:center; justify-content:center; color:#fff; font-weight:800; font-size:18px; flex-shrink:0;}
   .brand-text h1{font-size:24px; font-weight:800; margin:0; line-height:1.2;}
   .brand-text p{font-size:13px; color:var(--text-dim); margin:0;}
+  .user-badge{display:flex; align-items:center; gap:8px; padding-left:6px;}
+  .user-avatar{width:34px; height:34px; border-radius:50%; background:linear-gradient(135deg,#4f46e5,#0ea5e9); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; flex-shrink:0; object-fit:cover;}
+  .user-name{font-size:13px; font-weight:600; color:var(--text); white-space:nowrap;}
   .btn{border:none; border-radius:10px; padding:9px 16px; font-size:13px; font-weight:600; display:inline-flex; align-items:center; gap:6px; transition:transform .08s, background .15s;}
   .btn:active{transform:scale(0.97);}
   .btn-primary{background:var(--accent); color:#fff;}
@@ -655,6 +658,10 @@ const HEADER_STYLE = `
           <button class="btn btn-ghost" id="export-btn">Export CSV</button>
           ${state.view==='list' ? `<button class="btn btn-primary" id="add-btn">+ Add Training</button>` : ''}
           ${state.view==='certificates' ? `<button class="btn btn-primary" id="add-cert-btn">+ Add Certificate</button>` : ''}
+          <div class="user-badge" title="Sherif Salah">
+            <div class="user-avatar">SS</div>
+            <span class="user-name">Sherif Salah</span>
+          </div>
         </div>
         ${renderSyncBar()}
       </div>
