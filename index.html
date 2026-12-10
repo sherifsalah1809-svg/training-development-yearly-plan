@@ -794,7 +794,9 @@ const HEADER_STYLE = `
   }
 
   function renderTimeline(){
-    const items = filteredItems();
+    // Timeline only shows items flagged "Add to Year Target" -- the full
+    // plan (every item, flagged or not) still lives in Planned.
+    const items = filteredItems().filter(i=>i.yearTarget);
     let cols = '';
     for(let m=0;m<12;m++){
       const mk = monthKey(state.year, m);
@@ -826,7 +828,7 @@ const HEADER_STYLE = `
       .cert-link{margin-left:5px; color:var(--text-dim); text-decoration:none;}
     </style>
     <div class="timeline-grid">${cols}</div>
-    ${isEmpty ? `<div class="empty-state"><div class="big">📚</div>No training items match your filters for ${state.year} -- use Planned to see items from other years.</div>` : ''}
+    ${isEmpty ? `<div class="empty-state"><div class="big">📚</div>No Year Target items match your filters for ${state.year} -- check "Add to ${YEAR_TARGET} Year Target" on an item in Planned to see it here.</div>` : ''}
     `;
   }
 
