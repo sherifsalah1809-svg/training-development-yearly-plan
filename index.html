@@ -234,6 +234,52 @@ const HEADER_STYLE = `
   // This app is personal -- it should only ever read/write Sherif's own
   // Google Sheet and Drive, never another signed-in Google account's data.
   const ALLOWED_GOOGLE_EMAIL = 'sherifsalah1809@gmail.com';
+  // Every uploaded certificate goes into a Drive folder for this app instead
+  // of loose in My Drive's root.
+  const DRIVE_FOLDER_NAME = 'Training & Development Yearly Plan - Certificates';
+  // In 'claude' mode uploads go through the Google Drive MCP connector, which
+  // shares the same full-Drive-access connection as this chat -- so this
+  // fixed folder (created once, ahead of time) is always reachable:
+  // https://drive.google.com/drive/folders/1jE1OHbkTtwvUcsj-KFSbODk8HVE8SkS5
+  const DRIVE_UPLOAD_FOLDER_ID = '1jE1OHbkTtwvUcsj-KFSbODk8HVE8SkS5';
+  // In 'oauth' mode (GitHub Pages) the token only carries drive.file scope --
+  // access limited to files/folders *this app itself* created. It can't
+  // reach the folder above (that was created through a different
+  // connection), so it finds-or-creates its own folder on first use and
+  // remembers the id locally.
+  const DRIVE_FOLDER_ID_KEY = 'td_yearly_plan_drive_folder_id';
+  let oauthDriveFolderId = null;
+  try{ oauthDriveFolderId = localStorage.getItem(DRIVE_FOLDER_ID_KEY) || null; }catch(e){}
+  async function ensureOauthDriveFolder(token){
+    if(oauthDriveFolderId) return oauthDriveFolderId;
+    // In case localStorage was cleared, see if this app already created one
+    // earlier under this same Google account -- drive.file scope only ever
+    // returns files/folders this app can see, so a hit here really is ours.
+    try{
+      const q = encodeURIComponent(`name='${DRIVE_FOLDER_NAME.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+      const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`, {
+        headers: { Authorization: 'Bearer ' + token }
+      });
+      if(res.ok){
+        const data = await res.json();
+        if(data.files && data.files.length){
+          oauthDriveFolderId = data.files[0].id;
+          try{ localStorage.setItem(DRIVE_FOLDER_ID_KEY, oauthDriveFolderId); }catch(e){}
+          return oauthDriveFolderId;
+        }
+      }
+    }catch(e){ /* fall through and just create one */ }
+    const createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: DRIVE_FOLDER_NAME, mimeType: 'application/vnd.google-apps.folder' })
+    });
+    if(!createRes.ok){ const txt = await createRes.text(); throw new Error('Drive API ' + createRes.status + ': ' + txt); }
+    const folder = await createRes.json();
+    oauthDriveFolderId = folder.id;
+    try{ localStorage.setItem(DRIVE_FOLDER_ID_KEY, oauthDriveFolderId); }catch(e){}
+    return oauthDriveFolderId;
+  }
   // Certificate uploads (drag & drop) are saved to the signed-in user's own
   // Google Drive, so the OAuth token needs drive.file (access limited to
   // files this app creates) alongside the existing Sheets scope. userinfo.email
@@ -520,7 +566,8 @@ const HEADER_STYLE = `
         title: file.name,
         base64Content: base64,
         contentMimeType: mime,
-        disableConversionToGoogleType: true
+        disableConversionToGoogleType: true,
+        parentId: DRIVE_UPLOAD_FOLDER_ID
       });
       const payload = created && created.payload;
       const fileId = payload && (payload.id || payload.fileId);
@@ -538,8 +585,9 @@ const HEADER_STYLE = `
     // oauth mode: upload straight to the Drive REST API with the current
     // access token (multipart/related: JSON metadata + base64 file body).
     const token = await ensureFreshToken();
+    const folderId = await ensureOauthDriveFolder(token);
     const boundary = 'tdplan_' + Math.random().toString(36).slice(2);
-    const metadata = JSON.stringify({ name: file.name, mimeType: mime });
+    const metadata = JSON.stringify({ name: file.name, mimeType: mime, parents: [folderId] });
     const body =
       `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadata}\r\n` +
       `--${boundary}\r\nContent-Type: ${mime}\r\nContent-Transfer-Encoding: base64\r\n\r\n${base64}\r\n` +
