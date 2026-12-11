@@ -854,7 +854,12 @@ const HEADER_STYLE = `
     const yearTargetItems = yearTargetAll
       .filter(i => i.status !== 'Completed')
       .slice()
-      .sort((a,b) => (a.endDate||a.startDate||'').localeCompare(b.endDate||b.startDate||''));
+      .sort((a,b) => {
+        const aIP = a.status === 'In Progress' ? 0 : 1;
+        const bIP = b.status === 'In Progress' ? 0 : 1;
+        if(aIP !== bIP) return aIP - bIP;
+        return (a.endDate||a.startDate||'').localeCompare(b.endDate||b.startDate||'');
+      });
     const ytRows = yearTargetItems.map(i => {
       const sc = STATUS_COLORS[i.status] || STATUS_COLORS['Planned'];
       return `
