@@ -1547,9 +1547,206 @@ const HEADER_STYLE = `
     if(e.key==='Escape'){ closeModal(); }
   }
 
-  load();
-  render();
-  initCloud();
+  // ---------------- APP LOCK (password + optional Face ID / Touch ID) ----------------
+  // A purely client-side, per-device gate: there's no server here, so this
+  // protects against someone picking up this device/browser, not the data
+  // itself -- that's already restricted by the Google sign-in lock above
+  // (only ALLOWED_GOOGLE_EMAIL can ever pull real data into the app).
+  const LOCK_SALT_KEY = 'td_yearly_plan_lock_salt';
+  const LOCK_HASH_KEY = 'td_yearly_plan_lock_hash';
+  const LOCK_PASSKEY_ID_KEY = 'td_yearly_plan_lock_passkey_id';
+  const LOCK_UNLOCKED_KEY = 'td_yearly_plan_lock_unlocked'; // sessionStorage: cleared when the tab closes
+
+  function randomBytes(n){ const a = new Uint8Array(n); crypto.getRandomValues(a); return a; }
+  function b64encode(buf){ return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))); }
+  function b64decode(str){
+    const bin = atob(str);
+    const arr = new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++) arr[i] = bin.charCodeAt(i);
+    return arr.buffer;
+  }
+  async function hashPassword(password, saltB64){
+    const salt = new Uint8Array(b64decode(saltB64));
+    const enc = new TextEncoder().encode(password);
+    const combined = new Uint8Array(salt.length + enc.length);
+    combined.set(salt, 0);
+    combined.set(enc, salt.length);
+    const digest = await crypto.subtle.digest('SHA-256', combined);
+    return b64encode(digest);
+  }
+  function isLockConfigured(){ try{ return !!localStorage.getItem(LOCK_HASH_KEY); }catch(e){ return false; } }
+  function hasPasskey(){ try{ return !!localStorage.getItem(LOCK_PASSKEY_ID_KEY); }catch(e){ return false; } }
+  function isUnlockedThisSession(){ try{ return sessionStorage.getItem(LOCK_UNLOCKED_KEY) === '1'; }catch(e){ return false; } }
+  function markUnlocked(){ try{ sessionStorage.setItem(LOCK_UNLOCKED_KEY, '1'); }catch(e){} }
+  // WebAuthn (Face ID / Touch ID / Windows Hello) needs a secure context and
+  // real support for it -- it's generally unavailable inside a sandboxed
+  // artifact iframe, so this degrades to password-only there automatically.
+  function webauthnMaybeSupported(){
+    return !!(window.isSecureContext && window.PublicKeyCredential && navigator.credentials);
+  }
+  async function registerPasskey(){
+    if(!webauthnMaybeSupported()) throw new Error('Face ID / Touch ID isn’t available in this browser context.');
+    const cred = await navigator.credentials.create({
+      publicKey: {
+        challenge: randomBytes(32),
+        rp: { name: 'Training & Development Yearly Plan' },
+        user: { id: randomBytes(16), name: 'sherif-salah', displayName: 'Sherif Salah' },
+        pubKeyCredParams: [{ alg:-7, type:'public-key' }, { alg:-257, type:'public-key' }],
+        authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' },
+        timeout: 60000,
+        attestation: 'none'
+      }
+    });
+    if(!cred) throw new Error('No credential was created.');
+    localStorage.setItem(LOCK_PASSKEY_ID_KEY, b64encode(cred.rawId));
+  }
+  async function unlockWithPasskey(){
+    const idB64 = localStorage.getItem(LOCK_PASSKEY_ID_KEY);
+    if(!idB64) throw new Error('No Face ID / Touch ID set up on this device.');
+    const assertion = await navigator.credentials.get({
+      publicKey: {
+        challenge: randomBytes(32),
+        allowCredentials: [{ id: b64decode(idB64), type: 'public-key', transports: ['internal'] }],
+        userVerification: 'required',
+        timeout: 60000
+      }
+    });
+    // There's no server here to verify the signature against -- but a
+    // resolved get() already required the OS to pass its own Face ID /
+    // Touch ID / Windows Hello check against the credential tied to this
+    // specific device, which is the on-device guarantee this lock is for.
+    return !!assertion;
+  }
+
+  const LOCK_CSS = `
+  <style>
+    .lock-overlay{position:fixed; inset:0; z-index:999; background:var(--bg); display:flex; align-items:center; justify-content:center; padding:24px;}
+    .lock-card{width:100%; max-width:360px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); padding:28px 26px; text-align:center;}
+    .lock-icon{font-size:34px; margin-bottom:6px;}
+    .lock-card h2{font-size:18px; margin:0 0 8px;}
+    .lock-sub{font-size:13px; color:var(--text-dim); margin:0 0 18px; line-height:1.5;}
+    .lock-card input{width:100%; background:var(--surface-2); border:1px solid var(--border); color:var(--text); border-radius:9px; padding:10px 12px; font-size:13px; font-family:inherit; margin-bottom:10px; box-sizing:border-box;}
+    .lock-btn{width:100%; display:flex; align-items:center; justify-content:center; margin-bottom:8px; padding:10px 16px; border:none; border-radius:10px; font-size:13px; font-weight:600; font-family:inherit; cursor:pointer; transition:transform .08s, background .15s;}
+    .lock-btn:active{transform:scale(0.97);}
+    .lock-btn-primary{background:var(--accent); color:#fff;}
+    .lock-btn-primary:hover{background:#4338ca;}
+    .lock-error{color:var(--danger); font-size:12.5px; margin:-2px 0 10px; min-height:1px;}
+    .lock-reset-link{display:inline-block; margin-top:10px; font-size:12px; color:var(--text-dim); text-decoration:underline; cursor:pointer;}
+  </style>`;
+
+  function renderLockScreen(mode){
+    const app = document.getElementById('app');
+    const supportsBio = webauthnMaybeSupported();
+    if(mode === 'setup'){
+      app.innerHTML = `${LOCK_CSS}
+      <div class="lock-overlay">
+        <div class="lock-card">
+          <div class="lock-icon">🔒</div>
+          <h2>Set up App Lock</h2>
+          <p class="lock-sub">Choose a password to lock this app on this device.${supportsBio ? ' You can add Face ID / Touch ID right after.' : ''}</p>
+          <input type="password" id="lock-pw1" placeholder="New password" autocomplete="new-password">
+          <input type="password" id="lock-pw2" placeholder="Confirm password" autocomplete="new-password">
+          <div class="lock-error" id="lock-setup-error"></div>
+          <button class="lock-btn lock-btn-primary" id="lock-setup-save">Save password &amp; lock app</button>
+          <a href="#" class="lock-reset-link" id="lock-setup-skip">Skip for now</a>
+        </div>
+      </div>`;
+      document.getElementById('lock-setup-save').onclick = async ()=>{
+        const pw1 = document.getElementById('lock-pw1').value;
+        const pw2 = document.getElementById('lock-pw2').value;
+        const err = document.getElementById('lock-setup-error');
+        if(!pw1 || pw1.length < 4){ err.textContent = 'Use at least 4 characters.'; return; }
+        if(pw1 !== pw2){ err.textContent = 'Passwords don’t match.'; return; }
+        const salt = b64encode(randomBytes(16));
+        const hash = await hashPassword(pw1, salt);
+        try{
+          localStorage.setItem(LOCK_SALT_KEY, salt);
+          localStorage.setItem(LOCK_HASH_KEY, hash);
+        }catch(e){ err.textContent = 'Could not save a lock on this device.'; return; }
+        markUnlocked();
+        if(supportsBio) renderLockScreen('offer-biometric'); else startApp();
+      };
+      document.getElementById('lock-setup-skip').onclick = (e)=>{ e.preventDefault(); markUnlocked(); startApp(); };
+    } else if(mode === 'offer-biometric'){
+      app.innerHTML = `${LOCK_CSS}
+      <div class="lock-overlay">
+        <div class="lock-card">
+          <div class="lock-icon">🆔</div>
+          <h2>Enable Face ID / Touch ID?</h2>
+          <p class="lock-sub">Unlock faster on this device, with your password kept as the fallback.</p>
+          <div class="lock-error" id="lock-bio-error"></div>
+          <button class="lock-btn lock-btn-primary" id="lock-bio-enable">Enable on this device</button>
+          <a href="#" class="lock-reset-link" id="lock-bio-skip">Not now</a>
+        </div>
+      </div>`;
+      document.getElementById('lock-bio-enable').onclick = async ()=>{
+        const err = document.getElementById('lock-bio-error');
+        try{ await registerPasskey(); startApp(); }
+        catch(e){ err.textContent = 'Couldn’t set up Face ID / Touch ID here (' + (e && e.message ? e.message : 'unsupported') + '). Your password still works.'; }
+      };
+      document.getElementById('lock-bio-skip').onclick = (e)=>{ e.preventDefault(); startApp(); };
+    } else { // 'unlock'
+      const bio = hasPasskey();
+      app.innerHTML = `${LOCK_CSS}
+      <div class="lock-overlay">
+        <div class="lock-card">
+          <div class="lock-icon">🔒</div>
+          <h2>Locked</h2>
+          <p class="lock-sub">${bio ? 'Unlock with Face ID / Touch ID, or use your password.' : 'Enter your password to continue.'}</p>
+          ${bio ? `<button class="lock-btn lock-btn-primary" id="lock-bio-unlock">Unlock with Face ID / Touch ID</button>
+          <a href="#" class="lock-reset-link" id="lock-use-pw" style="display:block; margin-bottom:14px;">Use password instead</a>` : ''}
+          <div id="lock-pw-area" style="${bio ? 'display:none;' : ''}">
+            <input type="password" id="lock-pw" placeholder="Password" autocomplete="current-password">
+            <div class="lock-error" id="lock-unlock-error"></div>
+            <button class="lock-btn lock-btn-primary" id="lock-pw-submit">Unlock</button>
+          </div>
+          <a href="#" class="lock-reset-link" id="lock-reset">Reset app lock on this device</a>
+        </div>
+      </div>`;
+      const pwArea = document.getElementById('lock-pw-area');
+      const err = document.getElementById('lock-unlock-error');
+      const submitPw = async ()=>{
+        const pw = document.getElementById('lock-pw').value;
+        const salt = localStorage.getItem(LOCK_SALT_KEY);
+        const storedHash = localStorage.getItem(LOCK_HASH_KEY);
+        const hash = await hashPassword(pw, salt);
+        if(hash === storedHash){ markUnlocked(); startApp(); }
+        else{ err.textContent = 'Incorrect password.'; }
+      };
+      if(bio){
+        document.getElementById('lock-bio-unlock').onclick = async ()=>{
+          try{ const ok = await unlockWithPasskey(); if(ok){ markUnlocked(); startApp(); } }
+          catch(e){ pwArea.style.display = ''; err.textContent = 'Face ID / Touch ID didn’t complete -- use your password instead.'; }
+        };
+        document.getElementById('lock-use-pw').onclick = (e)=>{ e.preventDefault(); pwArea.style.display = ''; };
+      }
+      document.getElementById('lock-pw-submit').onclick = submitPw;
+      document.getElementById('lock-pw').addEventListener('keydown', e=>{ if(e.key==='Enter') submitPw(); });
+      document.getElementById('lock-reset').onclick = (e)=>{
+        e.preventDefault();
+        if(confirm('This removes the password and Face ID set up for this app on this device, and you’ll set up a new lock. Continue?')){
+          try{
+            localStorage.removeItem(LOCK_SALT_KEY);
+            localStorage.removeItem(LOCK_HASH_KEY);
+            localStorage.removeItem(LOCK_PASSKEY_ID_KEY);
+          }catch(e2){}
+          renderLockScreen('setup');
+        }
+      };
+    }
+  }
+
+  function startApp(){
+    load();
+    render();
+    initCloud();
+  }
+  function initLock(){
+    if(isUnlockedThisSession()){ startApp(); return; }
+    renderLockScreen(isLockConfigured() ? 'unlock' : 'setup');
+  }
+
+  initLock();
 })();
 </script>
 </body>
