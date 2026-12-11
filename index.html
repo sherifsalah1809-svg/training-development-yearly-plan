@@ -857,7 +857,6 @@ const HEADER_STYLE = `
       .sort((a,b) => (a.endDate||a.startDate||'').localeCompare(b.endDate||b.startDate||''));
     const ytRows = yearTargetItems.map(i => {
       const sc = STATUS_COLORS[i.status] || STATUS_COLORS['Planned'];
-      const pc = PRIORITY_COLORS[i.priority];
       return `
       <div class="yt-row" data-id="${i.id}">
         <div>
@@ -865,7 +864,6 @@ const HEADER_STYLE = `
           <div class="yt-meta">${esc(i.category)}${i.provider ? ' · '+esc(i.provider) : ''}${(i.endDate||i.startDate) ? ' · '+esc(fmtDate(i.endDate||i.startDate)) : ''}</div>
         </div>
         <div class="yt-pills">
-          ${pc ? `<span class="priority-pill" style="background:${pc.bg}; color:${pc.fg}">${esc(i.priority)}</span>` : ''}
           <span class="status-pill" style="background:${sc.bg}; color:${sc.fg}">${esc(i.status)}</span>
         </div>
       </div>`;
