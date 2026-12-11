@@ -1651,7 +1651,6 @@ const HEADER_STYLE = `
           <input type="password" id="lock-pw2" placeholder="Confirm password" autocomplete="new-password">
           <div class="lock-error" id="lock-setup-error"></div>
           <button class="lock-btn lock-btn-primary" id="lock-setup-save">Save password &amp; lock app</button>
-          <a href="#" class="lock-reset-link" id="lock-setup-skip">Skip for now</a>
         </div>
       </div>`;
       document.getElementById('lock-setup-save').onclick = async ()=>{
@@ -1669,7 +1668,6 @@ const HEADER_STYLE = `
         markUnlocked();
         if(supportsBio) renderLockScreen('offer-biometric'); else startApp();
       };
-      document.getElementById('lock-setup-skip').onclick = (e)=>{ e.preventDefault(); markUnlocked(); startApp(); };
     } else if(mode === 'offer-biometric'){
       app.innerHTML = `${LOCK_CSS}
       <div class="lock-overlay">
