@@ -1701,7 +1701,6 @@ const HEADER_STYLE = `
             <div class="lock-error" id="lock-unlock-error"></div>
             <button class="lock-btn lock-btn-primary" id="lock-pw-submit">Unlock</button>
           </div>
-          <a href="#" class="lock-reset-link" id="lock-reset">Reset app lock on this device</a>
         </div>
       </div>`;
       const pwArea = document.getElementById('lock-pw-area');
@@ -1723,17 +1722,6 @@ const HEADER_STYLE = `
       }
       document.getElementById('lock-pw-submit').onclick = submitPw;
       document.getElementById('lock-pw').addEventListener('keydown', e=>{ if(e.key==='Enter') submitPw(); });
-      document.getElementById('lock-reset').onclick = (e)=>{
-        e.preventDefault();
-        if(confirm('This removes the password and Face ID set up for this app on this device, and you’ll set up a new lock. Continue?')){
-          try{
-            localStorage.removeItem(LOCK_SALT_KEY);
-            localStorage.removeItem(LOCK_HASH_KEY);
-            localStorage.removeItem(LOCK_PASSKEY_ID_KEY);
-          }catch(e2){}
-          renderLockScreen('setup');
-        }
-      };
     }
   }
 
