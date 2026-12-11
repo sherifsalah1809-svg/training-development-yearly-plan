@@ -799,6 +799,7 @@ const HEADER_STYLE = `
             <img class="user-avatar" src="avatar.jpg" alt="Sherif Salah">
             <span class="user-name">Sherif Salah</span>
           </div>
+          ${isLockConfigured() ? `<button class="btn btn-ghost" id="exit-btn" title="Lock the app and return to the lock screen">🔒 Exit</button>` : ''}
           ${state.view==='list' ? `<button class="btn btn-primary" id="add-btn">+ Add Training</button>` : ''}
           ${state.view==='certificates' ? `<button class="btn btn-primary" id="add-cert-btn">+ Add Certificate</button>` : ''}
         </div>
@@ -1450,6 +1451,8 @@ const HEADER_STYLE = `
     const connectBtn = document.getElementById('connect-google-btn');
     if(connectBtn) connectBtn.onclick = ()=>window.connectGoogleSheets();
     document.getElementById('refresh-btn').onclick = manualRefresh;
+    const exitBtn = document.getElementById('exit-btn');
+    if(exitBtn) exitBtn.onclick = exitApp;
     document.querySelectorAll('.view-toggle button').forEach(b=>{
       b.onclick = ()=>{ state.view = b.dataset.view; save(); render(); };
     });
@@ -1743,6 +1746,14 @@ const HEADER_STYLE = `
   }
   function initLock(){
     if(isUnlockedThisSession()){ startApp(); return; }
+    renderLockScreen(isLockConfigured() ? 'unlock' : 'setup');
+  }
+  // "Exit" in the topbar -- re-locks the app on this device/browser without
+  // closing the tab: stops the background sync poll, clears this session's
+  // unlocked flag, and drops back to the lock screen.
+  function exitApp(){
+    if(pollTimer){ clearInterval(pollTimer); pollTimer = null; }
+    try{ sessionStorage.removeItem(LOCK_UNLOCKED_KEY); }catch(e){}
     renderLockScreen(isLockConfigured() ? 'unlock' : 'setup');
   }
 
