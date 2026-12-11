@@ -1186,6 +1186,12 @@ const HEADER_STYLE = `
       .cert-dropzone .link-btn{background:none; border:none; padding:0; color:var(--accent); font-weight:600; font-size:inherit; font-family:inherit; cursor:pointer; text-decoration:underline;}
       .field label.checkbox-label{display:flex; align-items:center; gap:8px; color:var(--text); margin-bottom:0; cursor:pointer; text-transform:none; font-size:13px; letter-spacing:normal;}
       .field input[type=checkbox]{width:auto; background:none; border:none; padding:0; accent-color:var(--accent);}
+      .link-input-row{display:flex; align-items:center; gap:6px;}
+      .link-input-row input{flex:1;}
+      .link-visit-btn{flex-shrink:0; width:34px; height:34px; display:flex; align-items:center; justify-content:center; background:var(--surface-2); border:1px solid var(--border); color:var(--text-dim); border-radius:9px; cursor:pointer; font-size:14px; line-height:1;}
+      .link-visit-btn:hover{color:var(--accent); border-color:var(--accent);}
+      .link-visit-btn:disabled{opacity:.4; cursor:default;}
+      .link-visit-btn:disabled:hover{color:var(--text-dim); border-color:var(--border);}
     </style>
     <div class="modal-overlay" id="modal-overlay">
       <div class="modal">
@@ -1252,7 +1258,10 @@ const HEADER_STYLE = `
           </div>
           <div class="field full cert-hide">
             <label>Link</label>
-            <input type="text" id="f-link" placeholder="https://…">
+            <div class="link-input-row">
+              <input type="text" id="f-link" placeholder="https://…">
+              <button type="button" id="f-link-visit" class="link-visit-btn" title="Open link">↗</button>
+            </div>
           </div>
           <div class="field cert-only">
             <label>Certificate (optional)</label>
@@ -1279,6 +1288,12 @@ const HEADER_STYLE = `
     </div>`;
   }
 
+  // Keeps the ↗ button beside the Link field enabled/disabled in step with
+  // whatever's currently typed in it (so it's live even before saving).
+  function updateLinkVisitBtn(){
+    const val = document.getElementById('f-link').value.trim();
+    document.getElementById('f-link-visit').disabled = !val;
+  }
   function openModal(id, defaultStatus){
     state.editingId = id || null;
     const overlay = document.getElementById('modal-overlay');
@@ -1312,6 +1327,7 @@ const HEADER_STYLE = `
     document.getElementById('f-fee-egp').value = item ? (item.feeEGP||'') : '';
     document.getElementById('f-fee').value = item ? (item.fee||'') : '';
     document.getElementById('f-link').value = item ? (item.link||'') : '';
+    updateLinkVisitBtn();
     document.getElementById('f-cert-link').value = item ? (item.certLink||'') : '';
     document.getElementById('f-notes').value = item ? (item.notes||'') : '';
     document.getElementById('delete-btn').style.display = item ? 'inline-flex' : 'none';
@@ -1440,6 +1456,15 @@ const HEADER_STYLE = `
     if(addBtn) addBtn.onclick = ()=>openModal(null);
     const addCertBtn = document.getElementById('add-cert-btn');
     if(addCertBtn) addCertBtn.onclick = ()=>openModal(null, 'Completed');
+    // The ↗ button beside the Link field opens whatever URL is currently
+    // typed there (even if not yet saved), in a new tab.
+    document.getElementById('f-link').oninput = updateLinkVisitBtn;
+    document.getElementById('f-link-visit').onclick = ()=>{
+      let url = document.getElementById('f-link').value.trim();
+      if(!url) return;
+      if(!/^https?:\/\//i.test(url)) url = 'https://' + url;
+      window.open(url, '_blank', 'noopener');
+    };
     // Always keep Fees (SAR) in step with Fees (USD): SAR is the fixed peg
     // (3.75) applied to whatever USD amount is typed, recalculated live.
     // Fees (EGP) is manual only -- it's just recorded, not converted.
