@@ -857,9 +857,9 @@ const HEADER_STYLE = `
       .filter(i => i.status !== 'Completed')
       .slice()
       .sort((a,b) => {
-        const aIP = a.status === 'In Progress' ? 0 : 1;
-        const bIP = b.status === 'In Progress' ? 0 : 1;
-        if(aIP !== bIP) return aIP - bIP;
+        const rank = s => (s === 'Started' || s === 'In Progress') ? 0 : 1;
+        const aR = rank(a.status), bR = rank(b.status);
+        if(aR !== bR) return aR - bR;
         return (a.endDate||a.startDate||'').localeCompare(b.endDate||b.startDate||'');
       });
     const ytRows = yearTargetItems.map(i => {
