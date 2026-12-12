@@ -32,7 +32,7 @@
     --bg:#f6f7fb; --surface:#ffffff; --surface-2:#f0f2f8; --border:#e2e5ee;
     --text:#1b1f2a; --text-dim:#6b7180; --accent:#4f46e5; --accent-dim:#eef0fd;
     --ok:#15803d; --ok-bg:#dcfce7; --warn:#b45309; --warn-bg:#fef3c7; --hold:#64748b; --hold-bg:#f1f5f9;
-    --danger:#dc2626; --danger-bg:#fee2e2; --shadow:0 1px 2px rgba(20,22,40,.06),0 8px 24px -12px rgba(20,22,40,.12);
+    --danger:#dc2626; --danger-bg:#fee2e2; --started:#0f766e; --started-bg:#ccfbf1; --shadow:0 1px 2px rgba(20,22,40,.06),0 8px 24px -12px rgba(20,22,40,.12);
     --radius:14px;
   }
   *{box-sizing:border-box;}
@@ -94,10 +94,11 @@ const HEADER_STYLE = `
 (function(){
   const STORAGE_KEY = 'td_yearly_plan_v1';
   const CATEGORIES = ['Certification','Course','Conference / Workshop','Webinar','Degree','Reading / Research','Mentoring','Other'];
-  const STATUSES = ['Planned','In Progress','Completed','On Hold'];
+  const STATUSES = ['Planned','Started','In Progress','Completed','On Hold'];
   const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   const STATUS_COLORS = {
     'Planned': {bg:'var(--accent-dim)', fg:'var(--accent)'},
+    'Started': {bg:'var(--started-bg)', fg:'var(--started)'},
     'In Progress': {bg:'var(--warn-bg)', fg:'var(--warn)'},
     'Completed': {bg:'var(--ok-bg)', fg:'var(--ok)'},
     'On Hold': {bg:'var(--hold-bg)', fg:'var(--hold)'}
@@ -748,7 +749,7 @@ const HEADER_STYLE = `
 
   // ---- list-view column sorting ----
   const SORT_RANK = {
-    status: {'Planned':0,'In Progress':1,'Completed':2,'On Hold':3},
+    status: {'Planned':0,'Started':1,'In Progress':2,'Completed':3,'On Hold':4},
     priority: {'Low':0,'Medium':1,'High':2}
   };
   function sortValue(item, key){
